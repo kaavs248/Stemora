@@ -1,7 +1,7 @@
-const API_BASE_URL =
-  import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL ||
+  (import.meta.env.PROD ? '/api' : 'http://localhost:5000/api');
 
-export type UserRole = 'ADMIN' | 'DONOR' | 'RESEARCHER';
+export type UserRole = 'ADMIN' | 'DONOR' | 'RESEARCHER' | 'FAMILY_MEMBER';
 
 export interface AuthUser {
   id: string;
@@ -119,4 +119,26 @@ export async function apiPatch<T>(
     },
     true,
   );
+}
+
+export async function apiPost<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(
+    path,
+    {
+      method: 'POST',
+      body: JSON.stringify(body),
+    },
+    true,
+  );
+}
+
+export async function apiPublicPost<T>(path: string, body: unknown): Promise<T> {
+  return request<T>(path, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  });
+}
+
+export async function apiDelete<T>(path: string): Promise<T> {
+  return request<T>(path, { method: 'DELETE' }, true);
 }

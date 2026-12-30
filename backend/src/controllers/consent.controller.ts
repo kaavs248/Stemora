@@ -181,6 +181,37 @@ export const getDonorConsents = async (
   }
 };
 
+// Summarize the access requests affected by a possible consent change.
+export const getConsentImpact = async (req: AuthRequest, res: Response) => {
+  try {
+    if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+    const donor = await getDonorForRequest(req);
+    if (!donor) return res.status(404).json({ error: 'Donor profile not found' });
+    const consent = await prisma.consent.findFirst({
+      where: { id: req.params.id, donorId: donor.id },
+      include: { sample: { select: { sampleCode: true } } },
+    });
+    if (!consent) return res.status(404).json({ error: 'Consent not found' });
+    const requests = await prisma.accessRequest.findMany({
+      where: { sampleId: consent.sampleId, status: { in: ['PENDING', 'APPROVED'] } },
+      select: { status: true, accessGrant: { select: { revokedAt: true, expiresAt: true } } },
+    });
+    const activeApprovals = requests.filter((request) =>
+      request.status === 'APPROVED' && request.accessGrant &&
+      !request.accessGrant.revokedAt && request.accessGrant.expiresAt > new Date()
+    ).length;
+    return res.json({
+      sampleCode: consent.sample.sampleCode,
+      pendingRequests: requests.filter((request) => request.status === 'PENDING').length,
+      activeApprovals,
+      researchAllowed: consent.researchAllowed,
+    });
+  } catch (error) {
+    console.error('Unable to retrieve consent impact', error);
+    return res.status(500).json({ error: 'Unable to retrieve consent impact' });
+  }
+};
+
 // Create initial consent and synchronize it with the blockchain.
 export const createConsent = async (
   req: AuthRequest,
@@ -765,6 +796,133 @@ export const getConsentHistory = async (
     console.error('Unable to retrieve consent history', error);
     return res.status(500).json({
       error: 'Unable to retrieve consent history',
+    });
+  }
+};
+
+/**
+ * Reconcile an existing consent against the current blockchain.
+ * Admin-only route. Does not create a new database consent.
+ */
+export const reconcileConsent = async (
+  req: AuthRequest,
+  res: Response,
+) => {
+  try {
+    if (!req.user) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+
+    const consentId = req.params.id;
+
+    if (!consentId) {
+      return res.status(400).json({ error: 'Consent ID is required' });
+    }
+
+    const consent = await prisma.consent.findUnique({
+      where: { id: consentId },
+      include: {
+        sample: {
+          select: {
+            id: true,
+            sampleCode: true,
+            donorId: true,
+          },
+        },
+        donor: {
+          select: {
+            id: true,
+            donorCode: true,
+          },
+        },
+      },
+    });
+
+    if (!consent) {
+      return res.status(404).json({ error: 'Consent not found' });
+    }
+
+    if (consent.status !== 'ACTIVE') {
+      return res.status(409).json({
+        error: 'Only active consents can be reconciled',
+      });
+    }
+
+    if (consent.sample.donorId !== consent.donorId) {
+      return res.status(409).json({
+        error: 'Consent donor and sample ownership do not match',
+      });
+    }
+
+    if (!consent.researchAllowed) {
+      return res.status(409).json({
+        error: 'Consent does not permit research use',
+      });
+    }
+
+    // Do not create a duplicate on-chain consent.
+    if (await blockchainService.isConsentActive(consent.id)) {
+      return res.status(409).json({
+        error:
+          'An active on-chain consent already exists. Verify its details before updating the database.',
+      });
+    }
+
+    const permissions: ConsentPermissions = {
+      researchAllowed: consent.researchAllowed,
+      clinicalUseAllowed: consent.clinicalUseAllowed,
+      commercialUseAllowed: consent.commercialUseAllowed,
+      dataSharingAllowed: consent.dataSharingAllowed,
+    };
+
+    const transaction = await createBlockchainConsent({
+      consentId: consent.id,
+      sampleCode: consent.sample.sampleCode,
+      donorCode: consent.donor.donorCode,
+      permissions,
+    });
+
+    const updatedConsent = await prisma.$transaction(async (tx) => {
+      const updated = await tx.consent.update({
+        where: { id: consent.id },
+        data: {
+          blockchainTxHash: transaction.transactionHash,
+          blockchainSyncStatus: 'SYNCED',
+        },
+      });
+
+      await tx.auditLog.create({
+        data: {
+          actorId: req.user!.id,
+          action: 'CONSENT_BLOCKCHAIN_RECONCILED',
+          entityType: 'Consent',
+          entityId: consent.id,
+          blockchainTxHash: transaction.transactionHash,
+          metadata: {
+            blockNumber: transaction.blockNumber,
+            previousSyncStatus: consent.blockchainSyncStatus,
+            previousTransactionHash: consent.blockchainTxHash,
+          },
+        },
+      });
+
+      return updated;
+    });
+
+    return res.json({
+      message: 'Consent reconciled with the current blockchain',
+      consent: updatedConsent,
+      blockchain: transaction,
+    });
+  } catch (error) {
+    console.error('Consent reconciliation failed', {
+      consentId: req.params.id,
+      error,
+    });
+
+    return res.status(500).json({
+      error:
+        'Consent reconciliation failed. The existing consent was not confirmed as synchronized.',
     });
   }
 };

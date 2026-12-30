@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
-
+import familyRoutes from './routes/family.routes';
 import userRoutes from './routes/user.routes';
 import donorRoutes from './routes/donor.routes';
 import researcherRoutes from './routes/researcher.routes';
@@ -14,6 +14,9 @@ import grantRoutes from './routes/grant.routes';
 import documentRoutes from './routes/document.routes';
 import auditRoutes from './routes/audit.routes';
 import authRoutes from './routes/auth.routes';
+import familyInvitationRoutes from './routes/family-invitation.routes';
+import familyMemberRoutes from './routes/family-member.routes';
+import researchMatchAlertRoutes from './routes/research-match-alert.routes';
 
 const app = express();
 
@@ -21,6 +24,10 @@ app.use(cors());
 app.use(helmet());
 app.use(morgan('dev'));
 app.use(express.json());
+app.use('/api/family', familyRoutes);
+app.use('/api/family-invitations', familyInvitationRoutes);
+app.use('/api/family-member', familyMemberRoutes);
+app.use('/api/research-match-alerts', researchMatchAlertRoutes);
 
 app.get('/', (req, res) => {
   res.json({ message: 'Stemora API is running' });

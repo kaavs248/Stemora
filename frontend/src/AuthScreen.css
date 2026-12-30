@@ -212,3 +212,46 @@
     border-radius: 19px;
   }
 }
+
+/* Match the refreshed STEMORA workspace */
+.auth-page {
+  background:
+    radial-gradient(ellipse at 12% 14%, rgba(202, 229, 205, .58), transparent 34%),
+    radial-gradient(ellipse at 92% 88%, rgba(215, 229, 202, .52), transparent 35%),
+    linear-gradient(135deg, #f7f8f3, #eff3eb);
+  color: #1c3028;
+}
+.auth-back { color: #315e47; font-weight: 600; }
+.auth-card {
+  max-width: 480px;
+  padding: 46px;
+  border-color: #e3e9df;
+  border-radius: 22px;
+  background: rgba(255, 255, 255, .96);
+  box-shadow: 0 28px 80px rgba(26, 57, 44, .12);
+}
+.auth-mark { border-radius: 14px; background: #174b38; box-shadow: 0 6px 16px #174b3825; }
+.auth-eyebrow { color: #568064; font-size: 11px; }
+.auth-card h1 { font-family: "DM Serif Display", Georgia, serif; letter-spacing: -.7px; }
+.auth-card h1 span { color: #4c8060; }
+.auth-description { color: #68796f; font-size: 15px; }
+.auth-tabs { background: #f0f4ee; }
+.auth-tabs button { min-height: 43px; border-radius: 9px; font-family: inherit; font-weight: 500; }
+.auth-tabs button.active { color: #174b38; box-shadow: 0 2px 9px rgba(25, 43, 35, .1); }
+.auth-field { gap: 9px; margin-bottom: 19px; }
+.auth-field label { color: #344e3f; font-size: 13px; }
+.auth-field input, .auth-field select {
+  min-height: 51px;
+  border-color: #dce5db;
+  border-radius: 10px;
+  background: #fcfdfb;
+  transition: border-color .18s, box-shadow .18s;
+}
+.auth-field input:focus, .auth-field select:focus { border-color: #5d946e; outline: 0; box-shadow: 0 0 0 4px rgba(84, 130, 105, .13); }
+.auth-submit { min-height: 52px; border-radius: 10px; background: #174b38; box-shadow: 0 8px 18px #174b3824; }
+.auth-submit:hover:not(:disabled) { background: #246044; }
+.auth-security { font-size: 12px; }
+.auth-footer { font-size: 10px; }
+@media (max-width: 520px) {
+  .auth-card { padding: 32px 24px; }
+}

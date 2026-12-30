@@ -1,12 +1,16 @@
+
 import { Response } from 'express';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+import { randomUUID } from 'crypto';
 import { Role } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth.middleware';
 import prisma from '../config/prisma';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === 'object' && !Array.isArray(value);
+  value !== null &&
+  typeof value === 'object' &&
+  !Array.isArray(value);
 
 const isValidEmail = (value: unknown): value is string =>
   typeof value === 'string' &&
@@ -21,29 +25,62 @@ const generateToken = (id: string, role: string) => {
   );
 };
 
-// Register a new user
+// Register a new user.
+// Donor registrations create a linked Donor profile atomically.
 export const register = async (req: AuthRequest, res: Response) => {
   try {
     if (!isRecord(req.body)) {
-      return res.status(400).json({ error: 'Request body must be an object' });
+      return res.status(400).json({
+        error: 'Request body must be an object',
+      });
     }
-    if (Object.keys(req.body).some((key) => !['email', 'password', 'role'].includes(key))) {
-      return res.status(400).json({ error: 'Request contains unsupported fields' });
+
+    if (
+      Object.keys(req.body).some(
+        (key) => !['email', 'password', 'role'].includes(key)
+      )
+    ) {
+      return res.status(400).json({
+        error: 'Request contains unsupported fields',
+      });
     }
 
     const { email, password, role } = req.body;
+
     if (!isValidEmail(email)) {
-      return res.status(400).json({ error: 'A valid email address is required' });
+      return res.status(400).json({
+        error: 'A valid email address is required',
+      });
     }
-    const passwordBytes = typeof password === 'string' ? Buffer.byteLength(password, 'utf8') : 0;
-    if (typeof password !== 'string' || passwordBytes < 8 || passwordBytes > 72) {
-      return res.status(400).json({ error: 'Password must be between 8 and 72 bytes' });
+
+    const passwordBytes =
+      typeof password === 'string'
+        ? Buffer.byteLength(password, 'utf8')
+        : 0;
+
+    if (
+      typeof password !== 'string' ||
+      passwordBytes < 8 ||
+      passwordBytes > 72
+    ) {
+      return res.status(400).json({
+        error: 'Password must be between 8 and 72 bytes',
+      });
     }
-    if (role !== undefined && role !== Role.DONOR && role !== Role.RESEARCHER) {
-      return res.status(400).json({ error: 'Public registration is limited to donor and researcher accounts' });
+
+    if (
+      role !== undefined &&
+      role !== Role.DONOR &&
+      role !== Role.RESEARCHER
+    ) {
+      return res.status(400).json({
+        error:
+          'Public registration is limited to donor and researcher accounts',
+      });
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+
     const existingUser = await prisma.user.findUnique({
       where: { email: normalizedEmail },
     });
@@ -55,15 +92,27 @@ export const register = async (req: AuthRequest, res: Response) => {
     }
 
     const userRole = role ?? Role.DONOR;
-
     const passwordHash = await bcrypt.hash(password, 10);
 
-    const user = await prisma.user.create({
-      data: {
-        email: normalizedEmail,
-        passwordHash,
-        role: userRole,
-      },
+    const user = await prisma.$transaction(async (tx) => {
+      const createdUser = await tx.user.create({
+        data: {
+          email: normalizedEmail,
+          passwordHash,
+          role: userRole,
+        },
+      });
+
+      if (userRole === Role.DONOR) {
+        await tx.donor.create({
+          data: {
+            userId: createdUser.id,
+            donorCode: `DONOR-${randomUUID().toUpperCase()}`,
+          },
+        });
+      }
+
+      return createdUser;
     });
 
     const token = generateToken(user.id, user.role);
@@ -79,30 +128,45 @@ export const register = async (req: AuthRequest, res: Response) => {
     });
   } catch (error: any) {
     if (error.code === 'P2002') {
-      return res.status(409).json({ error: 'User already exists' });
+      return res.status(409).json({
+        error: 'User already exists',
+      });
     }
+
+    console.error('Registration error:', error);
+
     return res.status(500).json({
       error: 'Unable to register user',
     });
   }
 };
 
-// Login
+// Login an existing user.
 export const login = async (req: AuthRequest, res: Response) => {
   try {
     if (!isRecord(req.body)) {
-      return res.status(400).json({ error: 'Request body must be an object' });
-    }
-    if (Object.keys(req.body).some((key) => key !== 'email' && key !== 'password')) {
-      return res.status(400).json({ error: 'Request contains unsupported fields' });
-    }
-    const { email, password } = req.body;
-    if (!isValidEmail(email) || typeof password !== 'string' || password.length === 0 || Buffer.byteLength(password, 'utf8') > 72) {
-      return res.status(400).json({ error: 'Valid email and password are required' });
+      return res.status(400).json({
+        error: 'Request body must be an object',
+      });
     }
 
+    const { email, password } = req.body;
+
+    if (
+      typeof email !== 'string' ||
+      !isValidEmail(email) ||
+      typeof password !== 'string' ||
+      password.length === 0
+    ) {
+      return res.status(400).json({
+        error: 'Valid email and password are required',
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
     const user = await prisma.user.findUnique({
-      where: { email: email.trim().toLowerCase() },
+      where: { email: normalizedEmail },
     });
 
     if (!user) {
@@ -111,12 +175,12 @@ export const login = async (req: AuthRequest, res: Response) => {
       });
     }
 
-    const passwordValid = await bcrypt.compare(
+    const passwordMatches = await bcrypt.compare(
       password,
       user.passwordHash
     );
 
-    if (!passwordValid) {
+    if (!passwordMatches) {
       return res.status(401).json({
         error: 'Invalid email or password',
       });
@@ -133,21 +197,23 @@ export const login = async (req: AuthRequest, res: Response) => {
         role: user.role,
       },
     });
-  } catch {
+  } catch (error: any) {
+    console.error('Login error:', error);
+
     return res.status(500).json({
       error: 'Unable to log in',
     });
   }
 };
 
-// Get currently authenticated user
+// Get the currently authenticated user's profile.
 export const getMe = async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user?.id;
 
     if (!userId) {
       return res.status(401).json({
-        error: 'User not authenticated',
+        error: 'Authentication required',
       });
     }
 
@@ -176,8 +242,10 @@ export const getMe = async (req: AuthRequest, res: Response) => {
 
     return res.json(user);
   } catch (error: any) {
+    console.error('Get current user error:', error);
+
     return res.status(500).json({
-      error: error.message,
+      error: 'Unable to retrieve user profile',
     });
   }
 };

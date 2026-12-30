@@ -1,7 +1,7 @@
 :root {
-  font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  color: #192b3a;
-  background: #f5f8fa;
+  font-family: "DM Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  color: #1c3028;
+  background: #f5f6f1;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -31,7 +31,7 @@ button,
 input,
 select,
 textarea {
-  font-family: Inter, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: "DM Sans", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
 button {
@@ -63,6 +63,6 @@ button {
 }
 
 ::selection {
-  color: #153b39;
-  background: #c8eee4;
+  color: #123c2d;
+  background: #d5e9d6;
 }

@@ -1,9 +1,11 @@
-
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import AuthScreen from './AuthScreen';
+import FamilyInvitationScreen from './FamilyInvitationScreen';
 import {
   apiGet,
   apiPatch,
+  apiPost,
+  apiDelete,
   getMe,
   getToken,
   logout,
@@ -53,6 +55,66 @@ const navigation = [
 ];
 
 const navIcons = ['◈', '▤', '♙', '◇', '⇄', '⌁', '◎'];
+
+interface FamilyGrant {
+  id: string;
+  permissions: string[];
+  status: string;
+  grantedAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+}
+
+interface FamilyMember {
+  id: string;
+  fullName: string;
+  relationship: string;
+  userId: string | null;
+  createdAt: string;
+  accessGrants: FamilyGrant[];
+  invitations?: FamilyInvitation[];
+}
+
+interface FamilyInvitation {
+  id: string;
+  email: string;
+  expiresAt: string;
+  acceptedAt: string | null;
+  revokedAt: string | null;
+}
+
+interface ConsentImpact {
+  sampleCode: string;
+  pendingRequests: number;
+  activeApprovals: number;
+  researchAllowed: boolean;
+}
+
+interface ResearchMatch {
+  id: string;
+  sampleCode: string;
+  sampleType: string;
+  currentStatus: string;
+}
+
+interface ResearchMatchAlert {
+  id: string;
+  sampleType: string | null;
+  status: string | null;
+  createdAt: string;
+  matches: ResearchMatch[];
+}
+
+interface FamilyMemberSelf {
+  familyMember: { id: string; fullName: string; relationship: string };
+  access: { permissions: string[]; grants: Array<{ grantedAt: string; expiresAt: string | null }> };
+  donor?: { donorCode: string };
+}
+
+interface FamilySampleStatus {
+  sampleCode: string;
+  currentStatus: string;
+}
 
 interface SampleRecord {
   id?: string;
@@ -132,9 +194,14 @@ interface AccessRequestRecord {
   };
   decisionReason?: string | null;
   reviewedAt?: string | null;
+  accessGrant?: {
+    expiresAt: string;
+    revokedAt: string | null;
+  } | null;
 }
 
 function App() {
+  const invitationToken = new URLSearchParams(window.location.search).get('familyInvite') ?? '';
   const [view, setView] = useState<'home' | 'auth' | 'workspace'>('home');
   const [activePage, setActivePage] = useState('Overview');
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -158,6 +225,29 @@ function App() {
   const [reviewingRequestId, setReviewingRequestId] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState('');
   const [reviewNotice, setReviewNotice] = useState('');
+  const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>([]);
+  const [familyName, setFamilyName] = useState('');
+  const [familyRelationship, setFamilyRelationship] = useState('');
+  const [familyEmail, setFamilyEmail] = useState('');
+  const [familyBusy, setFamilyBusy] = useState(false);
+  const [familyError, setFamilyError] = useState('');
+  const [familyNotice, setFamilyNotice] = useState('');
+  const [familyInviteLink, setFamilyInviteLink] = useState('');
+  const [pendingConsentEdit, setPendingConsentEdit] = useState<{
+    consent: ConsentRecord;
+    field: 'researchAllowed' | 'clinicalUseAllowed' | 'commercialUseAllowed' | 'dataSharingAllowed';
+    value: boolean;
+  } | null>(null);
+  const [pendingConsentImpact, setPendingConsentImpact] = useState<ConsentImpact | null>(null);
+  const [consentImpactLoading, setConsentImpactLoading] = useState(false);
+  const [researchAlerts, setResearchAlerts] = useState<ResearchMatchAlert[]>([]);
+  const [researchAlertType, setResearchAlertType] = useState('');
+  const [researchAlertStatus, setResearchAlertStatus] = useState('');
+  const [researchAlertError, setResearchAlertError] = useState('');
+  const [researchAlertBusy, setResearchAlertBusy] = useState(false);
+  const [familySelf, setFamilySelf] = useState<FamilyMemberSelf | null>(null);
+  const [familySampleStatuses, setFamilySampleStatuses] = useState<FamilySampleStatus[]>([]);
+  const [familySelfError, setFamilySelfError] = useState('');
 
   // Restore an existing authenticated session on page refresh.
   useEffect(() => {
@@ -174,6 +264,7 @@ function App() {
 
         if (active) {
           setUser(currentUser);
+          if (currentUser.role === 'FAMILY_MEMBER') setActivePage('My Family Access');
           setView('workspace');
         }
       } catch {
@@ -207,10 +298,12 @@ function App() {
       setDashboardError('');
 
       try {
-        const samplePromise = apiGet<SampleRecord[]>('/samples');
+        const samplePromise = currentUser.role === 'FAMILY_MEMBER'
+          ? Promise.resolve([] as SampleRecord[])
+          : apiGet<SampleRecord[]>('/samples');
 
         const accessPromise =
-          user?.role === 'DONOR'
+          user?.role === 'DONOR' || user?.role === 'FAMILY_MEMBER'
             ? Promise.resolve(null)
             : apiGet<AccessRequestRecord[]>('/access-requests');
 
@@ -284,6 +377,143 @@ function App() {
   }, [view, user, refreshKey]);
 
   useEffect(() => {
+    if (view !== 'workspace' || user?.role !== 'FAMILY_MEMBER') return;
+    let active = true;
+    setFamilySelfError('');
+    Promise.all([
+      apiGet<FamilyMemberSelf>('/family-member/me'),
+      apiGet<{ samples: FamilySampleStatus[] }>('/family-member/samples').catch((error: unknown) => {
+        if (error instanceof Error && error.message.toLowerCase().includes('permission')) return { samples: [] };
+        throw error;
+      }),
+    ]).then(([profile, result]) => {
+      if (active) { setFamilySelf(profile); setFamilySampleStatuses(result.samples ?? []); }
+    }).catch((error: unknown) => {
+      if (active) setFamilySelfError(error instanceof Error ? error.message : 'Unable to load your family access.');
+    });
+    return () => { active = false; };
+  }, [view, user, refreshKey]);
+
+  useEffect(() => {
+    if (view !== 'workspace' || user?.role !== 'DONOR' || activePage !== 'Family Access Inbox') return;
+    let active = true;
+    setFamilyError('');
+    apiGet<FamilyMember[]>('/family')
+      .then((members) => { if (active) setFamilyMembers(Array.isArray(members) ? members : []); })
+      .catch((error) => { if (active) setFamilyError(error instanceof Error ? error.message : 'Unable to load family access.'); });
+    return () => { active = false; };
+  }, [view, user, activePage, refreshKey]);
+
+  useEffect(() => {
+    if (view !== 'workspace' || user?.role !== 'RESEARCHER' || activePage !== 'Research Match Alerts') return;
+    let active = true;
+    setResearchAlertError('');
+    apiGet<ResearchMatchAlert[]>('/research-match-alerts')
+      .then((alerts) => { if (active) setResearchAlerts(Array.isArray(alerts) ? alerts : []); })
+      .catch((error) => { if (active) setResearchAlertError(error instanceof Error ? error.message : 'Unable to load research alerts.'); });
+    return () => { active = false; };
+  }, [view, user, activePage, refreshKey]);
+
+  const saveResearchAlert = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setResearchAlertBusy(true); setResearchAlertError('');
+    try {
+      await apiPost('/research-match-alerts', {
+        sampleType: researchAlertType || null,
+        status: researchAlertStatus || null,
+      });
+      setResearchAlertType(''); setResearchAlertStatus('');
+      setRefreshKey((current) => current + 1);
+    } catch (error) { setResearchAlertError(error instanceof Error ? error.message : 'Unable to save this research alert.'); }
+    finally { setResearchAlertBusy(false); }
+  };
+
+  const deleteResearchAlert = async (alertId: string) => {
+    setResearchAlertBusy(true); setResearchAlertError('');
+    try {
+      await apiDelete(`/research-match-alerts/${alertId}`);
+      setResearchAlerts((current) => current.filter((alert) => alert.id !== alertId));
+    } catch (error) { setResearchAlertError(error instanceof Error ? error.message : 'Unable to remove this research alert.'); }
+    finally { setResearchAlertBusy(false); }
+  };
+
+  const previewConsentChange = async (
+    consent: ConsentRecord,
+    field: 'researchAllowed' | 'clinicalUseAllowed' | 'commercialUseAllowed' | 'dataSharingAllowed',
+    value: boolean,
+  ) => {
+    setPendingConsentEdit({ consent, field, value });
+    setPendingConsentImpact(null);
+    setConsentImpactLoading(true);
+    try {
+      const impact = await apiGet<ConsentImpact>(`/consents/${consent.id}/impact`);
+      setPendingConsentImpact(impact);
+    } catch (error) {
+      setViewError(error instanceof Error ? error.message : 'Unable to preview this consent change.');
+    } finally { setConsentImpactLoading(false); }
+  };
+
+  const revokeFamilyInvitation = async (invitationId: string) => {
+    setFamilyBusy(true); setFamilyError(''); setFamilyNotice('');
+    try {
+      await apiPatch(`/family/invitations/${invitationId}/revoke`);
+      setFamilyNotice('Invitation revoked.');
+      setRefreshKey((current) => current + 1);
+    } catch (error) { setFamilyError(error instanceof Error ? error.message : 'Unable to revoke invitation.'); }
+    finally { setFamilyBusy(false); }
+  };
+
+  const createFamilyMember = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setFamilyBusy(true); setFamilyError(''); setFamilyNotice('');
+    try {
+      await apiPost('/family', { fullName: familyName, relationship: familyRelationship });
+      setFamilyName(''); setFamilyRelationship(''); setFamilyNotice('Family member added.');
+      setRefreshKey((current) => current + 1);
+    } catch (error) { setFamilyError(error instanceof Error ? error.message : 'Unable to add family member.'); }
+    finally { setFamilyBusy(false); }
+  };
+
+  const grantFamilyPermissions = async (memberId: string) => {
+    setFamilyBusy(true); setFamilyError(''); setFamilyNotice('');
+    try {
+      await apiPost(`/family/${memberId}/access-grants`, { permissions: ['VIEW_PROFILE', 'VIEW_SAMPLE_STATUS'] });
+      setFamilyNotice('Profile and sample status access granted.');
+      setRefreshKey((current) => current + 1);
+    } catch (error) { setFamilyError(error instanceof Error ? error.message : 'Unable to grant family access.'); }
+    finally { setFamilyBusy(false); }
+  };
+
+  const inviteFamilyMember = async (memberId: string) => {
+    setFamilyBusy(true); setFamilyError(''); setFamilyNotice('');
+    setFamilyInviteLink('');
+    try {
+      const result = await apiPost<{ invitation: { email: string; expiresAt: string }; invitationToken?: string; emailSent?: boolean }>(`/family/${memberId}/invitations`, { email: familyEmail });
+      setFamilyEmail('');
+      if (result.emailSent) {
+        setFamilyNotice(`Invitation email sent to ${result.invitation.email}. Ask them to check their inbox and spam folder.`);
+      } else if (result.invitationToken) {
+        setFamilyInviteLink(`${window.location.origin}/?familyInvite=${result.invitationToken}`);
+        setFamilyNotice(`Invitation created for ${result.invitation.email}. No email was sent; share the link below manually.`);
+      } else {
+        setFamilyNotice(`Invitation created for ${result.invitation.email}, but SendGrid did not confirm delivery. Check backend configuration and logs.`);
+      }
+      setRefreshKey((current) => current + 1);
+    } catch (error) { setFamilyError(error instanceof Error ? error.message : 'Unable to create invitation.'); }
+    finally { setFamilyBusy(false); }
+  };
+
+  const revokeFamilyGrant = async (grantId: string) => {
+    setFamilyBusy(true); setFamilyError(''); setFamilyNotice('');
+    try {
+      await apiPatch(`/family/access-grants/${grantId}/revoke`);
+      setFamilyNotice('Family access revoked.');
+      setRefreshKey((current) => current + 1);
+    } catch (error) { setFamilyError(error instanceof Error ? error.message : 'Unable to revoke access.'); }
+    finally { setFamilyBusy(false); }
+  };
+
+  useEffect(() => {
     if (view !== 'workspace' || activePage !== 'Lifecycle Tracking' || !selectedLifecycleSample) return;
     let active = true;
     apiGet<LifecycleEventRecord[]>(`/lifecycle/${selectedLifecycleSample}`)
@@ -316,6 +546,8 @@ function App() {
       setConsentNotice(result.message ?? (result.reconciliationRequired
         ? 'Consent update requires administrator reconciliation.'
         : 'Consent updated successfully.'));
+      setPendingConsentEdit(null);
+      setPendingConsentImpact(null);
       setRefreshKey((current) => current + 1);
     } catch (error) {
       setViewError(error instanceof Error ? error.message : 'Unable to update consent.');
@@ -378,7 +610,7 @@ function App() {
 
   const handleAuthenticated = (authenticatedUser: AuthUser) => {
     setUser(authenticatedUser);
-    setActivePage('Overview');
+    setActivePage(authenticatedUser.role === 'FAMILY_MEMBER' ? 'My Family Access' : 'Overview');
     setDashboardError('');
     setView('workspace');
   };
@@ -407,6 +639,22 @@ function App() {
     ? (donorProfile?.consents ?? [])
     : samples.flatMap((sample) => sample.consents ?? []);
   const activeConsentCount = consentRecords.filter((consent) => consent.status === 'ACTIVE').length;
+  const workspaceNavigation = user?.role === 'FAMILY_MEMBER'
+    ? ['My Family Access']
+    : user?.role === 'DONOR'
+    ? [...navigation, 'Consent Timeline', 'Family Access Inbox']
+    : user?.role === 'RESEARCHER'
+      ? [...navigation, 'Research Match Alerts']
+      : navigation;
+
+  if (invitationToken) {
+    return <FamilyInvitationScreen token={invitationToken} onBack={() => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('familyInvite');
+      window.history.replaceState({}, '', url);
+      setView('auth');
+    }} />;
+  }
 
   if (authChecking) {
     return (
@@ -444,7 +692,7 @@ function App() {
 
           <div className="sidebar-label">WORKSPACE</div>
 
-          {navigation.map((item, index) => (
+          {workspaceNavigation.map((item, index) => (
             <button
               key={item}
               type="button"
@@ -453,7 +701,7 @@ function App() {
               }`}
               onClick={() => setActivePage(item)}
             >
-              <span>{navIcons[index]}</span>
+              <span>{navIcons[index] ?? (item === 'Consent Timeline' ? '◷' : item === 'Research Match Alerts' ? '⌕' : '♧')}</span>
               {item}
             </button>
           ))}
@@ -488,7 +736,7 @@ function App() {
             </button>
           </header>
 
-          <section className="workspace-content">
+          <section className={`workspace-content workspace-page-${activePage.toLowerCase().replace(/\s+/g, '-')}`}>
             <div className="section-kicker">
               STEM CELL BANK MANAGEMENT
             </div>
@@ -672,6 +920,46 @@ function App() {
                   ) : <p>Your donor profile could not be found.</p>
                 ) : <p>The donor directory is available to donor and administrator accounts.</p>}
               </section>
+            ) : activePage === 'My Family Access' && user?.role === 'FAMILY_MEMBER' ? (
+              <section className="workspace-panel section-view">
+                <span className="section-kicker">YOUR VERIFIED FAMILY ACCOUNT</span>
+                <h2>My family access</h2>
+                {familySelfError && <div className="workspace-error" role="alert">{familySelfError}</div>}
+                {!familySelf ? <p>Loading your profile and permissions…</p> : <>
+                  <div className="family-member-card"><div className="family-member-heading"><div><strong>{familySelf.familyMember.fullName}</strong><small>{familySelf.familyMember.relationship}</small></div><span className={`request-status ${familySelf.access.permissions.length ? 'status-active' : 'status-pending'}`}>{familySelf.access.permissions.length ? 'ACCESS GRANTED' : 'AWAITING DONOR ACCESS'}</span></div>
+                    {familySelf.donor && <p>Donor reference: {familySelf.donor.donorCode}</p>}
+                    <p>Permissions: {familySelf.access.permissions.length ? familySelf.access.permissions.map((permission) => permission === 'VIEW_PROFILE' ? 'Donor profile' : permission === 'VIEW_SAMPLE_STATUS' ? 'Sample status' : permission).join(', ') : 'None yet'}</p>
+                    {familySelf.access.grants[0]?.expiresAt && <p>Current access expires {new Date(familySelf.access.grants[0].expiresAt).toLocaleDateString()}.</p>}
+                  </div>
+                  {familySelf.access.permissions.includes('VIEW_SAMPLE_STATUS') ? <>{familySampleStatuses.length ? <div className="match-sample-list">{familySampleStatuses.map((sample) => <div className="match-sample-row" key={sample.sampleCode}><strong>{sample.sampleCode}</strong><span>{sample.currentStatus.replaceAll('_', ' ')}</span></div>)}</div> : <p>No sample statuses are available yet.</p>}</> : <p className="family-waiting">Your donor has not granted sample status access. Your permissions update here after they do.</p>}
+                </>}
+              </section>
+            ) : activePage === 'Family Access Inbox' && user?.role === 'DONOR' ? (
+              <section className="workspace-panel section-view">
+                <span className="section-kicker">VERIFICATION & PERMISSIONS</span>
+                <h2>Family access inbox</h2>
+                <p>Verify family accounts through an invitation before granting access. Review active permissions and invitations here.</p>
+                {familyError && <div className="workspace-error" role="alert">{familyError}</div>}
+                {familyNotice && <div className="review-success family-notice" role="status"><span>{familyNotice}</span>{familyInviteLink && <><code>{familyInviteLink}</code><button className="text-link" type="button" onClick={() => void navigator.clipboard.writeText(familyInviteLink).then(() => setFamilyNotice('Verification link copied. No email was sent; share it manually.')).catch(() => setFamilyNotice('Copy failed. Select the verification link above and copy it manually.'))}>Copy verification link</button></>}</div>}
+                <form className="family-add-form" onSubmit={(event) => void createFamilyMember(event)}>
+                  <label>Full name<input value={familyName} onChange={(event) => setFamilyName(event.target.value)} maxLength={120} required /></label>
+                  <label>Relationship<input value={familyRelationship} onChange={(event) => setFamilyRelationship(event.target.value)} maxLength={60} placeholder="For example, parent" required /></label>
+                  <button className="dark-button" disabled={familyBusy}>Add family member</button>
+                </form>
+                {familyMembers.length === 0 ? <p>No family profiles yet.</p> : <div className="family-member-list">
+                  {familyMembers.map((member) => {
+                    const activeGrant = member.accessGrants.find((grant) => grant.status === 'ACTIVE' && !grant.revokedAt && (!grant.expiresAt || new Date(grant.expiresAt).getTime() > Date.now()));
+                    const pendingInvitation = member.invitations?.find((invitation) => !invitation.acceptedAt && !invitation.revokedAt && new Date(invitation.expiresAt).getTime() > Date.now());
+                    const expiringSoon = activeGrant?.expiresAt && new Date(activeGrant.expiresAt).getTime() - Date.now() < 30 * 24 * 60 * 60 * 1000;
+                    return <article className="family-member-card" key={member.id}>
+                      <div className="family-member-heading"><div><strong>{member.fullName}</strong><small>{member.relationship} · {member.userId ? 'Verified account linked' : pendingInvitation ? 'Verification invitation pending' : 'Not verified yet'}</small></div><span className={`request-status ${activeGrant ? 'status-active' : 'status-pending'}`}>{activeGrant ? 'ACCESS ACTIVE' : member.userId ? 'VERIFIED · ACCESS OFF' : 'VERIFY FIRST'}</span></div>
+                      {activeGrant ? <><p>Allowed: {activeGrant.permissions.map((permission) => permission === 'VIEW_PROFILE' ? 'Profile' : permission === 'VIEW_SAMPLE_STATUS' ? 'Sample status' : permission).join(', ')}</p>{expiringSoon && <div className="expiry-alert" role="status">Access expires {new Date(activeGrant.expiresAt!).toLocaleDateString()}. Review or renew it before then.</div>}<button className="review-reject-button" type="button" disabled={familyBusy} onClick={() => void revokeFamilyGrant(activeGrant.id)}>Revoke access</button></> : member.userId ? <button className="dark-button" type="button" disabled={familyBusy} onClick={() => void grantFamilyPermissions(member.id)}>Grant profile and sample access</button> : <p className="family-waiting">They can receive access after accepting their verification invitation.</p>}
+                      {pendingInvitation && <div className="family-invitation-row"><span>Invitation to {pendingInvitation.email} · expires {new Date(pendingInvitation.expiresAt).toLocaleDateString()}</span><button className="text-link" type="button" disabled={familyBusy} onClick={() => void revokeFamilyInvitation(pendingInvitation.id)}>Revoke invitation</button></div>}
+                      {!member.userId && <form className="family-invite-form" onSubmit={(event) => { event.preventDefault(); void inviteFamilyMember(member.id); }}><label>Invitation email<input type="email" value={familyEmail} onChange={(event) => setFamilyEmail(event.target.value)} required /></label><button className="dark-button" disabled={familyBusy}>Create verification link</button><small>Email delivery is not configured. You can share the link manually.</small></form>}
+                    </article>;
+                  })}
+                </div>}
+              </section>
             ) : activePage === 'Consent Management' ? (
               <section className="workspace-panel section-view">
                 <span className="section-kicker">PERMISSIONS & GOVERNANCE</span>
@@ -703,21 +991,54 @@ function App() {
                         ] as const).map(([field, label]) => (
                           <label key={field}>
                             <input type="checkbox" checked={consent[field]} disabled={user.role !== 'DONOR' || consent.status !== 'ACTIVE' || consentBusyId === consent.id}
-                              onChange={(event) => void handleConsentUpdate(consent, field, event.target.checked)} />
+                              onChange={(event) => void previewConsentChange(consent, field, event.target.checked)} />
                             <span>{label}</span>
                           </label>
                         ))}
                       </div>
+                      {pendingConsentEdit?.consent.id === consent.id && <div className="impact-preview" role="region" aria-label="Consent impact preview">
+                        <strong>Review the impact before saving</strong>
+                        {consentImpactLoading ? <p>Checking current access requests…</p> : pendingConsentImpact ? <p>{pendingConsentImpact.sampleCode} has {pendingConsentImpact.pendingRequests} pending research request{pendingConsentImpact.pendingRequests === 1 ? '' : 's'} and {pendingConsentImpact.activeApprovals} active approval{pendingConsentImpact.activeApprovals === 1 ? '' : 's'}. {pendingConsentEdit.field === 'researchAllowed' && !pendingConsentEdit.value ? 'Turning off research use blocks new requests. Existing approvals should be reviewed by an administrator.' : 'This creates a new consent version and requires blockchain synchronization before it is treated as verified.'}</p> : <p>Impact details could not be loaded. You can retry by changing the selection again.</p>}
+                        <div className="impact-actions"><button className="dark-button" type="button" disabled={consentImpactLoading || consentBusyId === consent.id || !pendingConsentImpact} onClick={() => void handleConsentUpdate(consent, pendingConsentEdit.field, pendingConsentEdit.value)}>{consentBusyId === consent.id ? 'Saving…' : 'Confirm consent change'}</button><button className="text-link" type="button" onClick={() => { setPendingConsentEdit(null); setPendingConsentImpact(null); }}>Cancel</button></div>
+                      </div>}
                       {consent.blockchainTxHash && <small className="record-hash">Transaction: {consent.blockchainTxHash}</small>}
                     </article>
                   ))}</div>;
                 })() : <p>Consent details are available to donor and administrator accounts.</p>}
-                {user?.role === 'DONOR' && <p className="preview-disclaimer">Changing a permission creates a new consent version. The backend reports whether blockchain synchronization is complete.</p>}
+                {user?.role === 'DONOR' && <p className="preview-disclaimer">Each confirmed change creates a new consent version. It is not considered verified until blockchain synchronization completes.</p>}
+              </section>
+            ) : activePage === 'Consent Timeline' && user?.role === 'DONOR' ? (
+              <section className="workspace-panel section-view">
+                <span className="section-kicker">CONSENT HISTORY</span>
+                <h2>Your consent timeline</h2>
+                {dashboardLoading ? <p>Loading consent history…</p> : (donorProfile?.consents ?? []).length === 0 ? <p>No consent versions have been recorded yet.</p> : <div className="event-timeline">
+                  {[...(donorProfile?.consents ?? [])].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map((consent) => {
+                    const sample = donorProfile?.samples?.find((item) => item.id === consent.sampleId);
+                    const allowed = [consent.researchAllowed && 'Research', consent.clinicalUseAllowed && 'Clinical', consent.commercialUseAllowed && 'Commercial', consent.dataSharingAllowed && 'Data sharing'].filter(Boolean);
+                    return <article className="event-timeline-item" key={consent.id}>
+                      <span className="event-timeline-dot" />
+                      <div className="event-timeline-card"><div className="event-timeline-meta"><strong>{sample?.sampleCode ?? 'Sample'}</strong><span>Version {consent.version} · {new Date(consent.createdAt).toLocaleString()}</span></div><p>{allowed.length ? `Allowed: ${allowed.join(', ')}` : 'No optional uses allowed'}</p><div className="event-timeline-foot"><span className={`request-status status-${consent.status.toLowerCase()}`}>{consent.status}</span><span>Chain: {consent.blockchainSyncStatus}</span></div>{consent.blockchainTxHash && <small className="record-hash">Transaction: {consent.blockchainTxHash}</small>}</div>
+                    </article>;
+                  })}
+                </div>}
+              </section>
+            ) : activePage === 'Research Match Alerts' && user?.role === 'RESEARCHER' ? (
+              <section className="workspace-panel section-view">
+                <span className="section-kicker">MATCHING SAMPLES WITH APPROVED CONSENT</span>
+                <h2>Research match alerts</h2>
+                <p>Save sample criteria and see currently available matches whose active donor consent permits research use.</p>
+                {researchAlertError && <div className="workspace-error" role="alert">{researchAlertError}</div>}
+                <form className="family-add-form research-alert-form" onSubmit={(event) => void saveResearchAlert(event)}>
+                  <label>Sample type<select value={researchAlertType} onChange={(event) => setResearchAlertType(event.target.value)}><option value="">Any type</option><option value="CORD_BLOOD">Cord blood</option><option value="BONE_MARROW">Bone marrow</option><option value="PERIPHERAL_BLOOD">Peripheral blood</option><option value="ADIPOSE_TISSUE">Adipose tissue</option><option value="OTHER">Other</option></select></label>
+                  <label>Sample status<select value={researchAlertStatus} onChange={(event) => setResearchAlertStatus(event.target.value)}><option value="">Any status</option><option value="COLLECTED">Collected</option><option value="PROCESSING">Processing</option><option value="TESTING">Testing</option><option value="STORED">Stored</option><option value="TRANSFERRED">Transferred</option><option value="RELEASED">Released</option></select></label>
+                  <button className="dark-button" disabled={researchAlertBusy || (!researchAlertType && !researchAlertStatus)}>{researchAlertBusy ? 'Saving…' : 'Save alert'}</button>
+                </form>
+                {researchAlerts.length === 0 ? <p>No saved alerts yet. Choose a sample type or status to start matching.</p> : <div className="family-member-list">{researchAlerts.map((alert) => <article className="family-member-card match-alert-card" key={alert.id}><div className="family-member-heading"><div><strong>{[alert.sampleType?.replaceAll('_', ' '), alert.status].filter(Boolean).join(' · ') || 'All research eligible samples'}</strong><small>{alert.matches.length} current match{alert.matches.length === 1 ? '' : 'es'} · saved {new Date(alert.createdAt).toLocaleDateString()}</small></div><button className="review-reject-button" type="button" disabled={researchAlertBusy} onClick={() => void deleteResearchAlert(alert.id)}>Remove alert</button></div>{alert.matches.length ? <div className="match-sample-list">{alert.matches.map((sample) => <div className="match-sample-row" key={sample.id}><strong>{sample.sampleCode}</strong><span>{sample.sampleType.replaceAll('_', ' ')} · {sample.currentStatus}</span><button className="text-link" type="button" onClick={() => setActivePage('Sample Inventory')}>View inventory</button></div>)}</div> : <p className="family-waiting">No samples currently match. The saved alert will update when eligible samples appear.</p>}</article>)}</div>}
               </section>
             ) : activePage === 'Lifecycle Tracking' ? (
               <section className="workspace-panel section-view">
                 <span className="section-kicker">SAMPLE TRACEABILITY</span>
-                <h2>Lifecycle history</h2>
+                <h2>Sample journey</h2>
                 {viewError && <div className="workspace-error" role="alert">{viewError}</div>}
                 {(user?.role === 'DONOR' ? (donorProfile?.samples ?? []) : samples).length === 0 ? <p>No samples are available to trace.</p> : <>
                   <label className="sample-select-label" htmlFor="lifecycle-sample">Select a sample</label>
@@ -727,13 +1048,7 @@ function App() {
                     {(user?.role === 'DONOR' ? (donorProfile?.samples ?? []) : samples).map((sample) => <option key={sample.id} value={sample.id}>{sample.sampleCode} · {sample.currentStatus}</option>)}
                   </select>
                   {lifecycleLoading ? <p>Loading lifecycle events…</p> : selectedLifecycleSample && lifecycleHistory.length === 0 ? <p>No lifecycle events are recorded for this sample.</p> : lifecycleHistory.length > 0 && (
-                    <div className="data-table-wrap"><table className="workspace-data-table">
-                      <thead><tr><th>Recorded</th><th>Transition</th><th>Reason</th><th>Recorded by</th><th>Blockchain transaction</th></tr></thead>
-                      <tbody>{lifecycleHistory.map((event) => <tr key={event.id}>
-                        <td>{new Date(event.timestamp).toLocaleString()}</td><td>{event.fromStatus} → {event.toStatus}</td>
-                        <td>{event.reason ?? '—'}</td><td>{event.performedBy}</td><td>{event.blockchainTxHash ?? '—'}</td>
-                      </tr>)}</tbody>
-                    </table></div>
+                    <div className="event-timeline">{lifecycleHistory.map((event) => <article className="event-timeline-item" key={event.id}><span className="event-timeline-dot" /><div className="event-timeline-card"><div className="event-timeline-meta"><strong>{event.toStatus.replaceAll('_', ' ')}</strong><span>{new Date(event.timestamp).toLocaleString()}</span></div><p>{event.reason ?? `${event.fromStatus} → ${event.toStatus}`}</p><div className="event-timeline-foot"><span>{event.fromStatus} → {event.toStatus}</span><span>Recorded by {event.performedBy}</span></div>{event.blockchainTxHash && <small className="record-hash">Blockchain transaction: {event.blockchainTxHash}</small>}</div></article>)}</div>
                   )}
                 </>}
                 {user?.role === 'ADMIN' && <p className="preview-disclaimer">Status transitions are recorded through the backend lifecycle route; this view displays the returned history.</p>}
@@ -756,6 +1071,8 @@ function App() {
               <section className="workspace-panel section-view">
                 <span className="section-kicker">RESEARCH GOVERNANCE</span>
                 <h2>Access requests</h2>
+
+                {user?.role === 'RESEARCHER' && accessRequests.filter((request) => request.accessGrant && !request.accessGrant.revokedAt && new Date(request.accessGrant.expiresAt).getTime() > Date.now() && new Date(request.accessGrant.expiresAt).getTime() - Date.now() <= 30 * 24 * 60 * 60 * 1000).map((request) => <div className="expiry-alert" role="status" key={`expiry-${request.id}`}><strong>Access renewal coming up</strong><span>{request.sample?.sampleCode ?? 'A sample'} access expires {new Date(request.accessGrant!.expiresAt).toLocaleDateString()}.</span></div>)}
 
                 {reviewError && (
                   <div className="workspace-error review-feedback" role="alert">

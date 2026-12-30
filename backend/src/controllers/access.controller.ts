@@ -145,7 +145,7 @@ export const getAccessRequests = async (
 
       const requests = await prisma.accessRequest.findMany({
         where: { researcherId: researcher.id },
-        include: { sample: true },
+        include: { sample: true, accessGrant: true },
         orderBy: { reviewedAt: 'desc' },
       });
 

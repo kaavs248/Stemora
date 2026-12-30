@@ -41,8 +41,6 @@ const provider = new JsonRpcProvider(rpcUrl);
 const baseWallet = new Wallet(privateKey, provider);
 const wallet = new NonceManager(baseWallet);
 
-// Minimal ABIs matching the Solidity contracts.
-// Keep these synchronized with the actual Solidity interfaces.
 const sampleRegistryAbi = [
   "function registerSample(string sampleId, string donorReference, bytes32 metadataHash)",
   "function getSample(string sampleId) view returns (string, string, uint8, uint256, uint256, address, bytes32)",
@@ -53,12 +51,14 @@ const consentManagerAbi = [
   "function createConsent(string consentId, string sampleId, string donorReference, string organization, string purpose, string usageType, uint256 validFrom, uint256 validUntil, bytes32 restrictionsHash)",
   "function revokeConsent(string consentId)",
   "function isConsentActive(string consentId) view returns (bool)",
+  "function getConsent(string consentId) view returns (string, string, string, string, string, string, uint256, uint256, uint8, bytes32, uint256)",
 ];
 
 const accessControlAbi = [
   "function checkAccess(string requestId, string consentId, string sampleId, string organization, string purpose) returns (bool, string)",
   "event AccessDecision(string indexed requestId, string indexed consentId, string indexed sampleId, address requester, bool granted, string reason, uint256 timestamp)",
 ];
+
 const auditLoggerAbi = [
   "function recordAudit(string action, string subjectId, string detailsHash) returns (uint256)",
 ];
@@ -70,7 +70,6 @@ function getContractMethod(
   const method = contract.getFunction(methodName);
   return (...args: any[]) => method(...args);
 }
-
 
 const sampleRegistry = new Contract(
   contractAddresses.sampleRegistry,
@@ -104,7 +103,9 @@ async function submitTransaction(
   const receipt = await tx.wait();
 
   if (!receipt || Number((receipt as { status?: number }).status) !== 1) {
-    throw new Error(`${description} transaction was not confirmed successfully`);
+    throw new Error(
+      `${description} transaction was not confirmed successfully`,
+    );
   }
 
   return {
@@ -115,13 +116,14 @@ async function submitTransaction(
 
 export const blockchainService = {
   async getConnectionInfo() {
-  const network = await provider.getNetwork();
+    const network = await provider.getNetwork();
 
-  return {
-    chainId: network.chainId.toString(),
-    signerAddress: baseWallet.address,
-  };
-},
+    return {
+      chainId: network.chainId.toString(),
+      signerAddress: baseWallet.address,
+    };
+  },
+
   async getLatestBlockTimestamp(): Promise<number> {
     const block = await provider.getBlock("latest");
 
@@ -141,29 +143,29 @@ export const blockchainService = {
 
     return submitTransaction("Sample registration", () =>
       getContractMethod(sampleRegistry, "registerSample")(
-  sampleId,
-  donorReference,
-  metadataHash,
-),
+        sampleId,
+        donorReference,
+        metadataHash,
+      ),
     );
   },
 
   async getSample(sampleId: string) {
     const result = await getContractMethod(
       sampleRegistry,
-      'getSample',
+      "getSample",
     )(sampleId);
 
     const statusNumber = Number(result[2]);
 
     const statusByNumber: Record<number, string> = {
-      0: 'COLLECTED',
-      1: 'PROCESSING',
-      2: 'TESTING',
-      3: 'STORED',
-      4: 'TRANSFERRED',
-      5: 'RELEASED',
-      6: 'DESTROYED',
+      0: "COLLECTED",
+      1: "PROCESSING",
+      2: "TESTING",
+      3: "STORED",
+      4: "TRANSFERRED",
+      5: "RELEASED",
+      6: "DESTROYED",
     };
 
     const status = statusByNumber[statusNumber];
@@ -187,9 +189,9 @@ export const blockchainService = {
 
     return submitTransaction("Lifecycle update", () =>
       getContractMethod(sampleRegistry, "updateStatus")(
-  sampleId,
-  status,
-),
+        sampleId,
+        status,
+      ),
     );
   },
 
@@ -204,7 +206,9 @@ export const blockchainService = {
     validUntil: number;
     restrictions: string;
   }) {
-    const restrictionsHash = keccak256(toUtf8Bytes(input.restrictions));
+    const restrictionsHash = keccak256(
+      toUtf8Bytes(input.restrictions),
+    );
 
     return submitTransaction("Consent creation", () =>
       getContractMethod(consentManager, "createConsent")(
@@ -221,13 +225,27 @@ export const blockchainService = {
     );
   },
 
-  async revokeConsent(consentId: string) {
-    return submitTransaction("Consent revocation", () =>
-      getContractMethod(consentManager, "revokeConsent")(
-  consentId,
-),
-    );
+  async getConsent(consentId: string) {
+    const result = await getContractMethod(
+      consentManager,
+      "getConsent",
+    )(consentId);
+
+    return {
+      consentId: String(result[0]),
+      sampleId: String(result[1]),
+      donorReference: String(result[2]),
+      organization: String(result[3]),
+      purpose: String(result[4]),
+      usageType: String(result[5]),
+      validFrom: Number(result[6]),
+      validUntil: Number(result[7]),
+      status: Number(result[8]),
+      restrictionsHash: String(result[9]),
+      updatedAt: Number(result[10]),
+    };
   },
+
   async isConsentActive(consentId: string): Promise<boolean> {
     const result = await getContractMethod(
       consentManager,
@@ -237,7 +255,15 @@ export const blockchainService = {
     return Boolean(result);
   },
 
-    async checkAccess(
+  async revokeConsent(consentId: string) {
+    return submitTransaction("Consent revocation", () =>
+      getContractMethod(consentManager, "revokeConsent")(
+        consentId,
+      ),
+    );
+  },
+
+  async checkAccess(
     requestId: string,
     consentId: string,
     sampleId: string,
@@ -271,33 +297,36 @@ export const blockchainService = {
       })
       .find(
         (event: any) =>
-          event?.name === "AccessDecision" &&
-          event.args.requestId === requestId,
+          event?.name === "AccessDecision",
       );
 
     if (!decisionEvent) {
       throw new Error(
-        "Blockchain transaction completed without an AccessDecision event",
+        "Access decision event was not emitted by the contract",
       );
     }
 
-    const granted = Boolean(decisionEvent.args.granted);
-    const reason = String(decisionEvent.args.reason);
-
     return {
-      granted,
-      reason,
       transactionHash: tx.hash,
       blockNumber: receipt.blockNumber,
+      granted: Boolean(decisionEvent.args.granted),
+      reason: String(decisionEvent.args.reason),
     };
   },
-  async recordAudit(action: string, subjectId: string, detailsHash: string) {
-    return submitTransaction("Audit logging", () =>
+
+  async recordAudit(
+    action: string,
+    subjectId: string,
+    details: string,
+  ) {
+    const detailsHash = keccak256(toUtf8Bytes(details));
+
+    return submitTransaction("Audit record", () =>
       getContractMethod(auditLogger, "recordAudit")(
-  action,
-  subjectId,
-  detailsHash,
-),
+        action,
+        subjectId,
+        detailsHash,
+      ),
     );
   },
 };

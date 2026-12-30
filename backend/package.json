@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "node -r ts-node/register --test src/utils/stateMachine.test.js src/controllers/lifecycle.controller.test.js src/controllers/access.controller.test.js",
-    "postinstall": "prisma skills sync || exit 0",
+    "postinstall": "prisma generate",
     "dev": "ts-node-dev --respawn --transpile-only src/server.ts"
   },
   "keywords": [],

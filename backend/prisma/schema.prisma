@@ -10,6 +10,9 @@ enum Role {
   ADMIN
   DONOR
   RESEARCHER
+  FAMILY_MEMBER
+  LAB_TECHNICIAN
+  MEDICAL_VERIFIER
 }
 
 enum VerificationStatus {
@@ -42,12 +45,14 @@ enum ConsentStatus {
   REVOKED
   EXPIRED
 }
+
 enum BlockchainSyncStatus {
   PENDING
   SYNCED
   FAILED
   RECONCILIATION_REQUIRED
 }
+
 enum RequestStatus {
   PENDING
   APPROVED
@@ -56,27 +61,39 @@ enum RequestStatus {
   EXPIRED
 }
 
+enum FamilyAccessStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
 
 model User {
-  id           String      @id @default(uuid())
-  email        String      @unique
+  id           String   @id @default(uuid())
+  email        String   @unique
   passwordHash String
-  role         Role        @default(DONOR)
-  createdAt    DateTime    @default(now())
-  updatedAt    DateTime    @updatedAt
+  role         Role     @default(DONOR)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
   donor        Donor?
   researcher   Researcher?
+  familyMember FamilyMember?
+
+  familyAccessGrantsIssued FamilyAccessGrant[] @relation("FamilyAccessGrantIssuer")
+  familyInvitationsIssued  FamilyInvitation[]  @relation("FamilyInvitationIssuer")
 }
 
 model Donor {
-  id        String    @id @default(uuid())
-  userId    String    @unique
-  user      User      @relation(fields: [userId], references: [id])
-  donorCode String    @unique
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
-  samples   Sample[]
-  consents  Consent[]
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id])
+  donorCode String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  samples       Sample[]
+  consents      Consent[]
+  familyMembers FamilyMember[]
 }
 
 model Organization {
@@ -85,7 +102,8 @@ model Organization {
   type               String
   verificationStatus VerificationStatus @default(PENDING)
   createdAt          DateTime           @default(now())
-  researchers        Researcher[]
+
+  researchers Researcher[]
 }
 
 model Researcher {
@@ -97,21 +115,24 @@ model Researcher {
   organization       Organization       @relation(fields: [organizationId], references: [id])
   verificationStatus VerificationStatus @default(PENDING)
   createdAt          DateTime           @default(now())
-  accessRequests     AccessRequest[]
-  accessGrants       AccessGrant[]
+
+  accessRequests AccessRequest[]
+  accessGrants   AccessGrant[]
+  matchAlerts    ResearchMatchAlert[]
 }
 
 model Sample {
-  id              String           @id @default(uuid())
-  sampleCode      String           @unique
+  id              String       @id @default(uuid())
+  sampleCode      String       @unique
   donorId         String
-  donor           Donor            @relation(fields: [donorId], references: [id])
+  donor           Donor        @relation(fields: [donorId], references: [id])
   sampleType      SampleType
-  currentStatus   SampleStatus     @default(COLLECTED)
-  collectionDate  DateTime         @default(now())
+  currentStatus   SampleStatus @default(COLLECTED)
+  collectionDate  DateTime     @default(now())
   storageLocation String
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
   lifecycleEvents LifecycleEvent[]
   consents        Consent[]
   accessRequests  AccessRequest[]
@@ -132,32 +153,32 @@ model LifecycleEvent {
 }
 
 model Consent {
-  id                  String        @id @default(uuid())
-  donorId             String
-  donor               Donor         @relation(fields: [donorId], references: [id])
-  sampleId            String
-  sample              Sample        @relation(fields: [sampleId], references: [id])
-  researchAllowed     Boolean       @default(false)
-  clinicalUseAllowed  Boolean       @default(false)
-  commercialUseAllowed Boolean      @default(false)
-  dataSharingAllowed  Boolean       @default(false)
-  status              ConsentStatus @default(ACTIVE)
-  version             Int           @default(1)
-  createdAt           DateTime      @default(now())
-  updatedAt           DateTime      @updatedAt
-  blockchainTxHash    String?
+  id                         String               @id @default(uuid())
+  donorId                    String
+  donor                      Donor                @relation(fields: [donorId], references: [id])
+  sampleId                   String
+  sample                     Sample               @relation(fields: [sampleId], references: [id])
+  researchAllowed            Boolean              @default(false)
+  clinicalUseAllowed         Boolean              @default(false)
+  commercialUseAllowed       Boolean              @default(false)
+  dataSharingAllowed         Boolean              @default(false)
+  status                     ConsentStatus        @default(ACTIVE)
+  version                    Int                  @default(1)
+  createdAt                  DateTime             @default(now())
+  updatedAt                  DateTime             @updatedAt
+  blockchainTxHash           String?
   blockchainRevocationTxHash String?
-  blockchainSyncStatus BlockchainSyncStatus @default(PENDING)
+  blockchainSyncStatus       BlockchainSyncStatus @default(PENDING)
 }
 
 model AccessRequest {
-  id             String       @id @default(uuid())
+  id             String        @id @default(uuid())
   sampleId       String
-  sample         Sample       @relation(fields: [sampleId], references: [id])
+  sample         Sample        @relation(fields: [sampleId], references: [id])
   researcherId   String
-  researcher     Researcher   @relation(fields: [researcherId], references: [id])
+  researcher     Researcher    @relation(fields: [researcherId], references: [id])
   purpose        String
-  requestedAt    DateTime     @default(now())
+  requestedAt    DateTime      @default(now())
   status         RequestStatus @default(PENDING)
   reviewedBy     String?
   reviewedAt     DateTime?
@@ -199,4 +220,81 @@ model AuditLog {
   ipAddress        String?
   metadata         Json?
   blockchainTxHash String?
+}
+
+model ResearchMatchAlert {
+  id           String       @id @default(uuid())
+  researcherId String
+  researcher   Researcher   @relation(fields: [researcherId], references: [id], onDelete: Cascade)
+  sampleType   SampleType?
+  status       SampleStatus?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+
+  @@index([researcherId])
+}
+
+model FamilyMember {
+  id      String @id @default(uuid())
+  donorId String
+  donor   Donor  @relation(fields: [donorId], references: [id])
+
+  userId String? @unique
+  user   User?   @relation(fields: [userId], references: [id])
+
+  fullName     String
+  relationship String
+
+  accessGrants FamilyAccessGrant[]
+  invitations  FamilyInvitation[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([donorId])
+}
+
+model FamilyAccessGrant {
+  id             String       @id @default(uuid())
+  familyMemberId String
+  familyMember   FamilyMember @relation(fields: [familyMemberId], references: [id])
+
+  authorizedByUserId String
+  authorizedBy       User   @relation("FamilyAccessGrantIssuer", fields: [authorizedByUserId], references: [id])
+
+  permissions String[]
+  status      FamilyAccessStatus @default(ACTIVE)
+
+  grantedAt DateTime  @default(now())
+  expiresAt DateTime?
+  revokedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([familyMemberId, status])
+  @@index([authorizedByUserId])
+}
+
+model FamilyInvitation {
+  id String @id @default(uuid())
+
+  familyMemberId String
+  familyMember   FamilyMember @relation(fields: [familyMemberId], references: [id])
+
+  invitedByUserId String
+  invitedBy       User   @relation("FamilyInvitationIssuer", fields: [invitedByUserId], references: [id])
+
+  email      String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  acceptedAt DateTime?
+  revokedAt  DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([familyMemberId])
+  @@index([email])
+  @@index([expiresAt])
 }
