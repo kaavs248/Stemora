@@ -30,7 +30,7 @@ export const submitVerification = async (req: AuthRequest, res: Response) => {
       return res.status(400).json({ error: 'Researcher institution name is required' });
     }
     const existing = await prisma.applicantVerification.findFirst({
-      where: { userId, status: { in: ['SUBMITTED', 'IDENTITY_VERIFIED', 'MEDICAL_CLEARED', 'NEEDS_INFORMATION'] } },
+      where: { userId, status: { in: ['SUBMITTED', 'IDENTITY_VERIFIED', 'MEDICAL_CLEARED'] } },
       orderBy: { submittedAt: 'desc' },
     });
     if (existing) return res.status(409).json({ error: 'An application is already awaiting review' });
@@ -47,12 +47,23 @@ export const submitVerification = async (req: AuthRequest, res: Response) => {
           });
         }
       }
-      return tx.applicantVerification.create({
-        data: { userId, applicantType: applicantType as ApplicantType, institutionName: typeof institutionName === 'string' ? institutionName.trim() : null,
-          documentHashes: cleanDocs.map(({ documentType, fileHash }) => ({ documentType, fileHash })),
-          privateStorageKeys: cleanDocs.map(({ documentType, storageKey }) => ({ documentType, storageKey })) },
-        select: { id: true, applicantType: true, status: true, submittedAt: true },
+      const resubmission = await tx.applicantVerification.findFirst({
+        where: { userId, status: 'NEEDS_INFORMATION' }, orderBy: { submittedAt: 'desc' },
       });
+      const data = {
+        applicantType: applicantType as ApplicantType,
+        institutionName: typeof institutionName === 'string' ? institutionName.trim() : null,
+        status: 'SUBMITTED' as const,
+        documentHashes: cleanDocs.map(({ documentType, fileHash }) => ({ documentType, fileHash })),
+        privateStorageKeys: cleanDocs.map(({ documentType, storageKey }) => ({ documentType, storageKey })),
+        submittedAt: new Date(), reviewedAt: null, reviewedBy: null, reviewNote: null, blockchainTxHash: null,
+      };
+      if (resubmission) {
+        return tx.applicantVerification.update({ where: { id: resubmission.id }, data,
+          select: { id: true, applicantType: true, status: true, submittedAt: true } });
+      }
+      return tx.applicantVerification.create({ data: { userId, ...data },
+        select: { id: true, applicantType: true, status: true, submittedAt: true } });
     });
     await prisma.auditLog.create({ data: { actorId: userId, action: 'APPLICANT_VERIFICATION_SUBMITTED', entityType: 'ApplicantVerification', entityId: created.id,
       metadata: { applicantType, documentCount: cleanDocs.length } } });
@@ -91,6 +102,12 @@ export const reviewVerification = async (req: AuthRequest, res: Response) => {
     const allowed = ['IDENTITY_VERIFIED', 'MEDICAL_CLEARED', 'APPROVED', 'REJECTED', 'NEEDS_INFORMATION'];
     if (typeof decision !== 'string' || !allowed.includes(decision) || (note !== undefined && (typeof note !== 'string' || note.length > 1000))) {
       return res.status(400).json({ error: 'Provide a valid decision and optional note (max 1000 characters)' });
+    }
+    if (decision === 'MEDICAL_CLEARED' && req.user?.role !== 'MEDICAL_VERIFIER' && req.user?.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Only an authorized medical verifier can record medical clearance' });
+    }
+    if (decision !== 'MEDICAL_CLEARED' && req.user?.role !== 'ADMIN') {
+      return res.status(403).json({ error: 'Only an administrator can make this decision' });
     }
     const application = await prisma.applicantVerification.findUnique({ where: { id } });
     if (!application) return res.status(404).json({ error: 'Application not found' });
