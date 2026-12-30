@@ -704,7 +704,7 @@ function App() {
               }`}
               onClick={() => setActivePage(item)}
             >
-              <span>{navIcons[index] ?? (item === 'Consent Timeline' ? '◷' : item === 'Research Match Alerts' ? '⌕' : '♧')}</span>
+              <span>{navIcons[index] ?? (item === 'Consent Timeline' ? '◷' : item === 'Research Match Alerts' ? '⌕' : item === 'Applicant Verification' ? '✓' : '♧')}</span>
               {item}
             </button>
           ))}
