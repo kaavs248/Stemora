@@ -104,7 +104,7 @@ export const reviewVerification = async (req: AuthRequest, res: Response) => {
     if (typeof decision !== 'string' || !allowed.includes(decision) || (note !== undefined && (typeof note !== 'string' || note.length > 1000))) {
       return res.status(400).json({ error: 'Provide a valid decision and optional note (max 1000 characters)' });
     }
-    if (decision === 'MEDICAL_CLEARED' && req.user?.role !== 'MEDICAL_VERIFIER' && req.user?.role !== 'ADMIN') {
+    if (decision === 'MEDICAL_CLEARED' && req.user?.role !== 'MEDICAL_VERIFIER') {
       return res.status(403).json({ error: 'Only an authorized medical verifier can record medical clearance' });
     }
     if (decision !== 'MEDICAL_CLEARED' && req.user?.role !== 'ADMIN') {
@@ -120,8 +120,11 @@ export const reviewVerification = async (req: AuthRequest, res: Response) => {
       return res.status(409).json({ error: 'Researcher identity must be verified before final approval' });
     }
     if (decision === 'MEDICAL_CLEARED' && application.applicantType !== 'PATIENT') return res.status(400).json({ error: 'Medical clearance applies only to patient applications' });
+    if (decision === 'MEDICAL_CLEARED' && application.status !== 'IDENTITY_VERIFIED') return res.status(409).json({ error: 'Patient identity must be verified before medical clearance' });
+    if (decision === 'IDENTITY_VERIFIED' && !['RESEARCHER', 'PATIENT'].includes(application.applicantType)) return res.status(400).json({ error: 'Unsupported applicant type' });
 
-    const proof = { applicationId: application.id, applicantType: application.applicantType, decision, reviewerId: req.user!.id, note: typeof note === 'string' ? note.trim() : null, documentHashes: application.documentHashes };
+    const reviewNote = typeof note === 'string' ? note.trim() : null;
+    const proof = { applicationId: application.id, applicantType: application.applicantType, decision, reviewerId: req.user!.id, reviewNoteHash: reviewNote ? hashRecord(reviewNote) : null, documentHashes: application.documentHashes };
     let blockchainTxHash: string;
     try {
       const chain = await blockchainService.recordAudit('APPLICANT_' + decision, application.id, JSON.stringify(proof));
@@ -133,14 +136,14 @@ export const reviewVerification = async (req: AuthRequest, res: Response) => {
     const updated = await prisma.$transaction(async (tx) => {
       const changed = await tx.applicantVerification.updateMany({
         where: { id, status: application.status },
-        data: { status: decision as ApplicantVerificationStatus, reviewedAt: new Date(), reviewedBy: req.user!.id, reviewNote: typeof note === 'string' ? note.trim() : null, blockchainTxHash },
+        data: { status: decision as ApplicantVerificationStatus, reviewedAt: new Date(), reviewedBy: req.user!.id, reviewNote, blockchainTxHash },
       });
       if (changed.count !== 1) throw new Error('APPLICATION_CHANGED');
       if (decision === 'APPROVED' && application.applicantType === 'RESEARCHER') {
         await tx.researcher.updateMany({ where: { userId: application.userId }, data: { verificationStatus: 'VERIFIED' } });
       }
       await tx.auditLog.create({ data: { actorId: req.user!.id, action: 'APPLICANT_' + decision, entityType: 'ApplicantVerification', entityId: id, blockchainTxHash,
-        metadata: { applicantType: application.applicantType, proofHash: hashRecord(proof) } } });
+        metadata: { applicantType: application.applicantType, proofHash: hashRecord(proof), reviewNoteHash: proof.reviewNoteHash } } });
       return tx.applicantVerification.findUnique({ where: { id }, select: { id: true, applicantType: true, status: true, reviewedAt: true, reviewNote: true, blockchainTxHash: true } });
     });
     return res.json({ message: 'Verification review recorded', application: updated });
