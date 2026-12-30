@@ -36,22 +36,26 @@ const sendInvitationEmail = async (input: {
   try {
     const safeName = escapeHtml(input.fullName);
     const safeUrl = escapeHtml(input.invitationUrl);
-    const response = await fetch('https://api.resend.com/emails', {
+    const credentials = Buffer.from(apiKey + ':' + secretKey).toString('base64');
+    const response = await fetch('https://api.mailjet.com/v3.1/send', {
       method: 'POST',
       headers: {
-        Authorization: 'Bearer ' + apiKey,
+        Authorization: 'Basic ' + credentials,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: 'STEMORA <' + fromEmail + '>',
-        to: [input.email],
-        subject: 'Your STEMORA family access invitation',
-        text: 'Hello ' + input.fullName + ',\n\nYou have been invited to verify your family account with STEMORA. Open this one-time link to set your password: ' + input.invitationUrl + '\n\nThis link expires in 24 hours.',
-        html: '<p>Hello ' + safeName + ',</p><p>You have been invited to verify your family account with STEMORA.</p><p><a href="' + safeUrl + '">Verify your family account</a></p><p>This one-time link expires in 24 hours.</p>',
+        Messages: [{
+          From: { Email: fromEmail, Name: 'STEMORA' },
+          To: [{ Email: input.email, Name: input.fullName }],
+          Subject: 'Your STEMORA family access invitation',
+          TextPart: 'Hello ' + input.fullName + ',\\n\\nYou have been invited to verify your family account with STEMORA. Open this one-time link to set your password: ' + input.invitationUrl + '\\n\\nThis link expires in 24 hours.',
+          HTMLPart: '<p>Hello ' + safeName + ',</p><p>You have been invited to verify your family account with STEMORA.</p><p><a href="' + safeUrl + '">Verify your family account</a></p><p>This one-time link expires in 24 hours.</p>',
+        }],
       }),
     });
+    const responseBody = await response.text();
     if (!response.ok) {
-      console.error('Resend invitation delivery failed with status', response.status);
+      console.error('Mailjet invitation delivery failed with status', response.status, 'response:', responseBody);
       return false;
     }
     return true;
