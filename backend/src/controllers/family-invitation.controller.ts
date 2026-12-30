@@ -28,9 +28,10 @@ const sendInvitationEmail = async (input: {
   fullName: string;
   invitationUrl: string;
 }): Promise<boolean> => {
-  const apiKey = process.env.RESEND_API_KEY;
-  const fromEmail = process.env.RESEND_FROM_EMAIL;
-  if (!apiKey || !fromEmail) return false;
+  const apiKey = process.env.MAILJET_API_KEY;
+  const secretKey = process.env.MAILJET_SECRET_KEY;
+  const fromEmail = process.env.MAILJET_FROM_EMAIL;
+  if (!apiKey || !secretKey || !fromEmail) return false;
 
   try {
     const safeName = escapeHtml(input.fullName);
@@ -55,7 +56,7 @@ const sendInvitationEmail = async (input: {
     }
     return true;
   } catch (error) {
-    console.error('Resend invitation delivery failed', error);
+    console.error('Mailjet invitation delivery failed', error);
     return false;
   }
 };
@@ -137,7 +138,7 @@ export const createFamilyInvitation = async (
     }
 
     const emailConfigured = Boolean(
-      process.env.RESEND_API_KEY && process.env.RESEND_FROM_EMAIL
+      process.env.MAILJET_API_KEY && process.env.MAILJET_SECRET_KEY && process.env.MAILJET_FROM_EMAIL
     );
 // Generate a cryptographically secure, one-time token.
     const invitationToken = randomBytes(32).toString('hex');
@@ -216,14 +217,14 @@ export const createFamilyInvitation = async (
     return res.status(emailSent || !emailConfigured ? 201 : 202).json({
       message: emailSent
         ? 'Family invitation email sent successfully'
-        : 'Invitation created, but no email was sent. Check Resend configuration or share the development link manually.',
+        : 'Invitation created, but no email was sent. Check Mailjet configuration or sender verification.',
       emailSent,
       invitation: {
         id: invitation.id,
         email: invitation.email,
         expiresAt: invitation.expiresAt,
       },
-      ...(!emailSent ? { invitationToken } : {}),
+      ...( !emailSent && process.env.NODE_ENV !== 'production' ? { invitationToken } : {}),
     });
   } catch (error) {
     if (error instanceof Error) {
