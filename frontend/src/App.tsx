@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import AuthScreen from './AuthScreen';
 import FamilyInvitationScreen from './FamilyInvitationScreen';
+import VerificationCenter from './VerificationCenter';
 import {
   apiGet,
   apiPatch,
@@ -644,8 +645,10 @@ function App() {
     : user?.role === 'DONOR'
     ? [...navigation, 'Consent Timeline', 'Family Access Inbox']
     : user?.role === 'RESEARCHER'
-      ? [...navigation, 'Research Match Alerts']
-      : navigation;
+      ? [...navigation, 'Research Match Alerts', 'Applicant Verification']
+      : user?.role === 'ADMIN'
+        ? [...navigation, 'Applicant Verification']
+        : [...navigation, 'Applicant Verification'];
 
   if (invitationToken) {
     return <FamilyInvitationScreen token={invitationToken} onBack={() => {
@@ -765,7 +768,9 @@ function App() {
               </div>
             )}
 
-            {activePage === 'Overview' ? (
+            {activePage === 'Applicant Verification' ? (
+              <VerificationCenter role={user?.role ?? ''} />
+            ) : activePage === 'Overview' ? (
               <>
                 <div className="workspace-metrics">
                   {[
