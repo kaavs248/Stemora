@@ -17,6 +17,7 @@ import authRoutes from './routes/auth.routes';
 import familyInvitationRoutes from './routes/family-invitation.routes';
 import familyMemberRoutes from './routes/family-member.routes';
 import researchMatchAlertRoutes from './routes/research-match-alert.routes';
+import verificationRoutes from './routes/verification.routes';
 
 const app = express();
 
@@ -28,6 +29,7 @@ app.use('/api/family', familyRoutes);
 app.use('/api/family-invitations', familyInvitationRoutes);
 app.use('/api/family-member', familyMemberRoutes);
 app.use('/api/research-match-alerts', researchMatchAlertRoutes);
+app.use('/api/verifications', verificationRoutes);
 
 app.get('/', (req, res) => {
   res.json({ message: 'Stemora API is running' });
