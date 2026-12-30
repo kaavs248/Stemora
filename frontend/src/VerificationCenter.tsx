@@ -26,7 +26,7 @@ export default function VerificationCenter({ role }: { role: string }) {
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
-      await apiPost('/verifications', { applicantType: type, institutionName: institution, documents });
+      await apiPost('/verifications', { applicantType: type, institutionName: institution, documents: docs });
       setNotice('Application submitted. Your documents are awaiting review.'); await load();
     } catch (e) { setError(e instanceof Error ? e.message : 'Submission failed'); } finally { setBusy(false); }
   };
