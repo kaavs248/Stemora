@@ -84,9 +84,10 @@ export const getMyVerification = async (req: AuthRequest, res: Response) => {
   } catch { return res.status(500).json({ error: 'Unable to retrieve verification status' }); }
 };
 
-export const listVerifications = async (_req: AuthRequest, res: Response) => {
+export const listVerifications = async (req: AuthRequest, res: Response) => {
   try {
     const applications = await prisma.applicantVerification.findMany({
+      where: req.user?.role === 'MEDICAL_VERIFIER' ? { applicantType: 'PATIENT' } : {},
       orderBy: { submittedAt: 'desc' },
       select: { id: true, userId: true, applicantType: true, status: true, institutionName: true, submittedAt: true, reviewedAt: true, reviewedBy: true, reviewNote: true,
         user: { select: { email: true } } },
