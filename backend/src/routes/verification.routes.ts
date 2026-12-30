@@ -6,5 +6,5 @@ const router = Router();
 router.post('/', authenticateToken, requireRole(['DONOR', 'RESEARCHER']), submitVerification);
 router.get('/me', authenticateToken, requireRole(['DONOR', 'RESEARCHER']), getMyVerification);
 router.get('/', authenticateToken, requireRole(['ADMIN']), listVerifications);
-router.patch('/:id/review', authenticateToken, requireRole(['ADMIN']), reviewVerification);
+router.patch('/:id/review', authenticateToken, requireRole(['ADMIN', 'MEDICAL_VERIFIER']), reviewVerification);
 export default router;
