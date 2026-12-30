@@ -43,6 +43,12 @@ export const updateVerificationStatus = async (
       return res.status(400).json({ error: 'Provide only a verificationStatus field' });
     }
     const { verificationStatus } = body as { verificationStatus?: unknown };
+    if (verificationStatus === 'VERIFIED') {
+      return res.status(409).json({
+        error: 'Researcher approval requires a completed applicant verification workflow and blockchain proof',
+      });
+    }
+
     if (
       typeof verificationStatus !== 'string' ||
       !Object.values(VerificationStatus).includes(verificationStatus as VerificationStatus)
