@@ -67,6 +67,41 @@ enum FamilyAccessStatus {
   EXPIRED
 }
 
+enum ApplicantType {
+  RESEARCHER
+  PATIENT
+}
+
+enum ApplicantVerificationStatus {
+  SUBMITTED
+  IDENTITY_VERIFIED
+  MEDICAL_CLEARED
+  APPROVED
+  REJECTED
+  NEEDS_INFORMATION
+}
+
+model ApplicantVerification {
+  id                 String                      @id @default(uuid())
+  userId             String
+  user               User                        @relation(fields: [userId], references: [id])
+  applicantType      ApplicantType
+  status             ApplicantVerificationStatus @default(SUBMITTED)
+  documentHashes     Json
+  privateStorageKeys Json
+  institutionName    String?
+  submittedAt        DateTime                    @default(now())
+  reviewedAt         DateTime?
+  reviewedBy         String?
+  reviewNote         String?
+  blockchainTxHash   String?
+  createdAt          DateTime                    @default(now())
+  updatedAt          DateTime                    @updatedAt
+
+  @@index([userId, status])
+  @@index([applicantType, status])
+}
+
 model User {
   id           String   @id @default(uuid())
   email        String   @unique
@@ -78,6 +113,7 @@ model User {
   donor        Donor?
   researcher   Researcher?
   familyMember FamilyMember?
+  verifications ApplicantVerification[]
 
   familyAccessGrantsIssued FamilyAccessGrant[] @relation("FamilyAccessGrantIssuer")
   familyInvitationsIssued  FamilyInvitation[]  @relation("FamilyInvitationIssuer")
