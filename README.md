@@ -59,8 +59,9 @@ Edit `backend/.env` and set these values:
 | --- | --- |
 | `DATABASE_URL` | PostgreSQL connection URL for the database you created. The example URL uses a local database named `stemora`. |
 | `JWT_SECRET` | A strong, locally generated secret for signing API tokens. |
-| `SENDGRID_API_KEY` | SendGrid API key used to deliver family invitations. |
-| `SENDGRID_FROM_EMAIL` | Verified sender address configured in SendGrid. |
+| `MAILJET_API_KEY` | Mailjet API key used to deliver family invitations. |
+| `MAILJET_SECRET_KEY` | Mailjet secret key paired with the API key. |
+| `MAILJET_FROM_EMAIL` | Sender email address verified in Mailjet. |
 | `FRONTEND_URL` | Base web app URL used in invitation links. |
 | `BLOCKCHAIN_RPC_URL` | Local node URL; the example uses `http://127.0.0.1:8545`. |
 | `BLOCKCHAIN_PRIVATE_KEY` | Private key for a local Hardhat development account. |
