@@ -643,7 +643,7 @@ function App() {
   const workspaceNavigation = user?.role === 'FAMILY_MEMBER'
     ? ['My Family Access']
     : user?.role === 'DONOR'
-    ? [...navigation, 'Consent Timeline', 'Family Access Inbox']
+    ? [...navigation, 'Consent Timeline', 'Family Access Inbox', 'Applicant Verification']
     : user?.role === 'RESEARCHER'
       ? [...navigation, 'Research Match Alerts', 'Applicant Verification']
       : user?.role === 'ADMIN'
