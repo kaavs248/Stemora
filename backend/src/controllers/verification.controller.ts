@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { Response } from 'express';
 import { ApplicantType, ApplicantVerificationStatus } from '@prisma/client';
 import { AuthRequest } from '../middleware/auth.middleware';
@@ -35,11 +35,24 @@ export const submitVerification = async (req: AuthRequest, res: Response) => {
     });
     if (existing) return res.status(409).json({ error: 'An application is already awaiting review' });
     const cleanDocs = documents.map((item) => ({ documentType: (item as any).documentType, fileHash: (item as any).fileHash.toLowerCase(), storageKey: (item as any).storageKey }));
-    const created = await prisma.applicantVerification.create({
-      data: { userId, applicantType: applicantType as ApplicantType, institutionName: typeof institutionName === 'string' ? institutionName.trim() : null,
-        documentHashes: cleanDocs.map(({ documentType, fileHash }) => ({ documentType, fileHash })),
-        privateStorageKeys: cleanDocs.map(({ documentType, storageKey }) => ({ documentType, storageKey })) },
-      select: { id: true, applicantType: true, status: true, submittedAt: true },
+    const created = await prisma.$transaction(async (tx) => {
+      if (applicantType === 'RESEARCHER') {
+        const existingProfile = await tx.researcher.findUnique({ where: { userId } });
+        if (!existingProfile) {
+          const organization = await tx.organization.create({
+            data: { name: (institutionName as string).trim(), type: 'RESEARCH_INSTITUTION' },
+          });
+          await tx.researcher.create({
+            data: { userId, researcherCode: 'RES-' + randomUUID().toUpperCase(), organizationId: organization.id },
+          });
+        }
+      }
+      return tx.applicantVerification.create({
+        data: { userId, applicantType: applicantType as ApplicantType, institutionName: typeof institutionName === 'string' ? institutionName.trim() : null,
+          documentHashes: cleanDocs.map(({ documentType, fileHash }) => ({ documentType, fileHash })),
+          privateStorageKeys: cleanDocs.map(({ documentType, storageKey }) => ({ documentType, storageKey })) },
+        select: { id: true, applicantType: true, status: true, submittedAt: true },
+      });
     });
     await prisma.auditLog.create({ data: { actorId: userId, action: 'APPLICANT_VERIFICATION_SUBMITTED', entityType: 'ApplicantVerification', entityId: created.id,
       metadata: { applicantType, documentCount: cleanDocs.length } } });
