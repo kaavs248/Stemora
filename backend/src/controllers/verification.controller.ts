@@ -100,6 +100,7 @@ export const listVerifications = async (req: AuthRequest, res: Response) => {
 export const reviewVerification = async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params;
+    if (typeof id !== 'string' || id.length === 0) return res.status(400).json({ error: 'A valid application ID is required' });
     const { decision, note } = req.body ?? {};
     const allowed = ['IDENTITY_VERIFIED', 'MEDICAL_CLEARED', 'APPROVED', 'REJECTED', 'NEEDS_INFORMATION'];
     if (typeof decision !== 'string' || !allowed.includes(decision) || (note !== undefined && (typeof note !== 'string' || note.length > 1000))) {
