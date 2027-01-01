@@ -131,7 +131,6 @@ model Donor {
   updatedAt DateTime @updatedAt
 
   samples       Sample[]
-  preservationRequests PreservationRequest[]
   consents      Consent[]
   familyMembers FamilyMember[]
 }
