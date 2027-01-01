@@ -255,7 +255,7 @@ export const getSampleLifecycleHistory = async (req: AuthRequest, res: Response)
           select: { accessRequest: { select: { purpose: true } } },
         });
         if (grant) {
-          const policy = await import('../services/policy.service').then(({ evaluateAccessPolicy }) =>
+          const policy = await import('../services/policy.service.js').then(({ evaluateAccessPolicy }) =>
             evaluateAccessPolicy(sampleId, researcher.id, grant.accessRequest.purpose)
           );
           allowed = policy.allowed;
