@@ -44,7 +44,7 @@ export const reviewPreservationRequest = async (req: AuthRequest, res: Response)
     const bank = await prisma.bank.findUnique({ where: { userId: req.user!.id } });
     if (!bank || bank.verificationStatus !== 'VERIFIED') return res.status(403).json({ error: 'Approved bank required' });
     const changed = await prisma.$transaction(async tx => {
-      const result = await tx.preservationRequest.updateMany({ where: { id: requestId, bankId: bank.id, status: 'PENDING' }, data: { status: decision, reviewedAt: new Date(), reviewedBy: req.user!.id, decisionReason: typeof decisionReason === 'string' ? decisionReason.slice(0,1000) : null, appointmentAt: decision === 'APPROVED' ? new Date(appointmentAt) : null } });
+      const result = await tx.preservationRequest.updateMany({ where: { id: requestId, bankId: bank.id, status: 'PENDING' }, data: { status: decision, reviewedAt: new Date(), reviewedBy: req.user!.id, decisionReason: typeof decisionReason === 'string' ? decisionReason.slice(0,1000) : null, appointmentAt: decision === 'APPROVED' ? new Date(appointmentAt as string) : null } });
       if (result.count !== 1) return false;
       await tx.auditLog.create({ data: { actorId: req.user!.id, action: 'PRESERVATION_REQUEST_' + decision, entityType: 'PreservationRequest', entityId: requestId } });
       return true;
