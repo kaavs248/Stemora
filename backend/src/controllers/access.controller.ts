@@ -53,6 +53,7 @@ export const createAccessRequest = async (
       where: {
         sampleId,
         status: 'ACTIVE',
+        researchAllowed: true,
       },
       orderBy: { version: 'desc' },
       select: {
@@ -132,6 +133,17 @@ export const getAccessRequests = async (
       return res.json(requests);
     }
 
+    if (role === 'BANK' && userId) {
+      const bank = await prisma.bank.findUnique({ where: { userId }, select: { id: true, verificationStatus: true } });
+      if (!bank || bank.verificationStatus !== 'VERIFIED') return res.status(403).json({ error: 'An approved bank account is required' });
+      const requests = await prisma.accessRequest.findMany({
+        where: { sample: { bankId: bank.id } },
+        include: { sample: { select: { id: true, sampleCode: true, sampleType: true, currentStatus: true } }, researcher: { include: { organization: true, user: { select: { email: true } } } } },
+        orderBy: { requestedAt: 'desc' },
+      });
+      return res.json(requests);
+    }
+
     if (role === 'RESEARCHER' && userId) {
       const researcher = await prisma.researcher.findUnique({
         where: { userId },
@@ -145,7 +157,7 @@ export const getAccessRequests = async (
 
       const requests = await prisma.accessRequest.findMany({
         where: { researcherId: researcher.id },
-        include: { sample: true, accessGrant: true },
+        include: { sample: { select: { id: true, sampleCode: true, sampleType: true, currentStatus: true, bankId: true } }, accessGrant: true },
         orderBy: { reviewedAt: 'desc' },
       });
 
@@ -196,7 +208,10 @@ export const getAccessRequestById = async (
       });
     }
 
-    if (req.user?.role === 'RESEARCHER') {
+    if (req.user?.role === 'BANK') {
+      const bank = await prisma.bank.findUnique({ where: { userId: req.user.id } });
+      if (!bank || bank.verificationStatus !== 'VERIFIED' || request.sample.bankId !== bank.id) return res.status(403).json({ error: 'This request is not assigned to your bank' });
+    } else if (req.user?.role === 'RESEARCHER') {
       const researcher = await prisma.researcher.findUnique({
         where: { userId: req.user.id },
       });
@@ -262,6 +277,12 @@ const reviewRequest = async (
       });
     }
 
+    if (req.user?.role === 'BANK') {
+      const bank = await prisma.bank.findUnique({ where: { userId: req.user.id } });
+      const sample = await prisma.sample.findUnique({ where: { id: request.sampleId }, select: { bankId: true } });
+      if (!bank || bank.verificationStatus !== 'VERIFIED' || sample?.bankId !== bank.id) return res.status(403).json({ error: 'This request is not assigned to your bank' });
+    }
+
     if (request.status !== 'PENDING') {
       return res.status(409).json({
         error: 'Only pending requests can be reviewed',
@@ -295,6 +316,7 @@ const reviewRequest = async (
           where: {
             sampleId: request.sampleId,
             status: 'ACTIVE',
+            researchAllowed: true,
             blockchainSyncStatus: 'SYNCED',
           },
           orderBy: { version: 'desc' },
@@ -345,7 +367,7 @@ const reviewRequest = async (
             decisionReason.trim()
               ? decisionReason.trim()
               : decision === 'APPROVED'
-                ? 'Approved by admin'
+                ? (req.user?.role === 'BANK' ? 'Approved by bank' : 'Approved by admin')
                 : 'Rejected by admin',
         },
       });
