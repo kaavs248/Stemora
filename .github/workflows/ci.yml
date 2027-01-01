@@ -1,12 +1,13 @@
 name: STEMORA CI
 
-on:
+"on":
   push:
     branches:
       - feature/role-based-platform
   pull_request:
     branches:
       - feature/role-based-platform
+  workflow_dispatch:
 
 permissions:
   contents: read
