@@ -130,9 +130,10 @@ model Donor {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  samples       Sample[]
-  consents      Consent[]
-  familyMembers FamilyMember[]
+  samples              Sample[]
+  consents             Consent[]
+  familyMembers        FamilyMember[]
+  preservationRequests PreservationRequest[]
 }
 
 model Organization {
@@ -216,7 +217,6 @@ model Sample {
   lifecycleEvents LifecycleEvent[]
   consents        Consent[]
   accessRequests  AccessRequest[]
-  preservationRequests PreservationRequest[]
   documents       Document[]
 
   @@index([bankId])
