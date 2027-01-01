@@ -1,4 +1,4 @@
-name: Actions runner diagnostic
+name: STEMORA Backend Test Run
 
 "on":
   push:
@@ -10,12 +10,38 @@ permissions:
   contents: read
 
 jobs:
-  diagnostic:
-    name: Verify GitHub Actions runner
+  backend-tests:
+    name: Backend install, Prisma, typecheck and tests
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/stemora_ci
+      JWT_SECRET: ci-only-not-for-production
+      BLOCKCHAIN_RPC_URL: http://127.0.0.1:8545
+      BLOCKCHAIN_PRIVATE_KEY: 0x0123456789012345678901234567890123456789012345678901234567890123
+      ACCESS_ROLES_ADDRESS: 0x0000000000000000000000000000000000000001
+      SAMPLE_REGISTRY_ADDRESS: 0x0000000000000000000000000000000000000002
+      CONSENT_MANAGER_ADDRESS: 0x0000000000000000000000000000000000000003
+      AUDIT_LOGGER_ADDRESS: 0x0000000000000000000000000000000000000004
+      ACCESS_CONTROL_ADDRESS: 0x0000000000000000000000000000000000000005
     steps:
-      - name: Confirm runner execution
-        run: |
-          echo "GitHub Actions runner started successfully."
-          node --version
-          npm --version
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci
+      - name: Generate Prisma Client
+        run: npm run postinstall
+      - name: Validate Prisma schema
+        run: npx prisma validate
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      - name: Run backend tests
+        run: npm test
