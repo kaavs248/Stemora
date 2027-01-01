@@ -640,15 +640,19 @@ function App() {
     ? (donorProfile?.consents ?? [])
     : samples.flatMap((sample) => sample.consents ?? []);
   const activeConsentCount = consentRecords.filter((consent) => consent.status === 'ACTIVE').length;
+  // Navigation is an explicit capability boundary: each account sees only
+  // the workflows relevant to its role. API authorization remains authoritative.
   const workspaceNavigation = user?.role === 'FAMILY_MEMBER'
     ? ['My Family Access']
     : user?.role === 'DONOR'
-    ? [...navigation, 'Consent Timeline', 'Family Access Inbox', 'Applicant Verification']
-    : user?.role === 'RESEARCHER'
-      ? [...navigation, 'Research Match Alerts', 'Applicant Verification']
-      : user?.role === 'ADMIN'
-        ? [...navigation, 'Applicant Verification']
-        : [...navigation, 'Applicant Verification'];
+      ? ['Overview', 'Sample Inventory', 'Consent Management', 'Lifecycle Tracking', 'Consent Timeline', 'Family Access Inbox', 'Applicant Verification']
+      : user?.role === 'RESEARCHER'
+        ? ['Overview', 'Sample Inventory', 'Access Requests', 'Research Match Alerts', 'Applicant Verification']
+        : user?.role === 'ADMIN'
+          ? [...navigation, 'Applicant Verification']
+          : user?.role === 'MEDICAL_VERIFIER'
+            ? ['Overview', 'Applicant Verification']
+            : [...navigation, 'Applicant Verification'];
 
   if (invitationToken) {
     return <FamilyInvitationScreen token={invitationToken} onBack={() => {
@@ -704,7 +708,7 @@ function App() {
               }`}
               onClick={() => setActivePage(item)}
             >
-              <span>{navIcons[index] ?? (item === 'Consent Timeline' ? '◷' : item === 'Research Match Alerts' ? '⌕' : item === 'Applicant Verification' ? '✓' : '♧')}</span>
+              <span>{({ 'Overview': '◈', 'Sample Inventory': '▤', 'Donors': '♙', 'Consent Management': '◇', 'Access Requests': '⇄', 'Lifecycle Tracking': '⌁', 'Audit Trail': '◎', 'Consent Timeline': '◷', 'Family Access Inbox': '♧', 'Research Match Alerts': '⌕', 'Applicant Verification': '✓', 'My Family Access': '♧' } as Record<string, string>)[item] ?? '•'}</span>
               {item}
             </button>
           ))}
