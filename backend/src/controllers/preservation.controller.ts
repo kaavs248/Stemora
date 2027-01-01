@@ -36,18 +36,20 @@ export const listPreservationRequests = async (req: AuthRequest, res: Response) 
 };
 export const reviewPreservationRequest = async (req: AuthRequest, res: Response) => {
   try {
+    const requestId = req.params.id;
+    if (typeof requestId !== 'string' || !requestId.trim()) return res.status(400).json({ error: 'A valid request ID is required' });
     const { decision, decisionReason, appointmentAt } = req.body ?? {};
     if (!['APPROVED','REJECTED'].includes(decision)) return res.status(400).json({ error: 'Decision must be APPROVED or REJECTED' });
     if (decision === 'APPROVED' && (typeof appointmentAt !== 'string' || !Number.isFinite(Date.parse(appointmentAt)) || Date.parse(appointmentAt) <= Date.now())) return res.status(400).json({ error: 'A future appointment is required' });
     const bank = await prisma.bank.findUnique({ where: { userId: req.user!.id } });
     if (!bank || bank.verificationStatus !== 'VERIFIED') return res.status(403).json({ error: 'Approved bank required' });
     const changed = await prisma.$transaction(async tx => {
-      const result = await tx.preservationRequest.updateMany({ where: { id: req.params.id, bankId: bank.id, status: 'PENDING' }, data: { status: decision, reviewedAt: new Date(), reviewedBy: req.user!.id, decisionReason: typeof decisionReason === 'string' ? decisionReason.slice(0,1000) : null, appointmentAt: decision === 'APPROVED' ? new Date(appointmentAt) : null } });
+      const result = await tx.preservationRequest.updateMany({ where: { id: requestId, bankId: bank.id, status: 'PENDING' }, data: { status: decision, reviewedAt: new Date(), reviewedBy: req.user!.id, decisionReason: typeof decisionReason === 'string' ? decisionReason.slice(0,1000) : null, appointmentAt: decision === 'APPROVED' ? new Date(appointmentAt) : null } });
       if (result.count !== 1) return false;
-      await tx.auditLog.create({ data: { actorId: req.user!.id, action: 'PRESERVATION_REQUEST_' + decision, entityType: 'PreservationRequest', entityId: req.params.id } });
+      await tx.auditLog.create({ data: { actorId: req.user!.id, action: 'PRESERVATION_REQUEST_' + decision, entityType: 'PreservationRequest', entityId: requestId } });
       return true;
     });
     if (!changed) return res.status(409).json({ error: 'Pending request not found for this bank' });
-    return res.json({ request: await prisma.preservationRequest.findUnique({ where: { id: req.params.id } }) });
+    return res.json({ request: await prisma.preservationRequest.findUnique({ where: { id: requestId } }) });
   } catch (error) { console.error(error); return res.status(500).json({ error: 'Unable to review request' }); }
 };
