@@ -1,7 +1,7 @@
 const API_BASE_URL = import.meta.env.VITE_API_URL ||
   (import.meta.env.PROD ? '/api' : 'http://localhost:5000/api');
 
-export type UserRole = 'ADMIN' | 'DONOR' | 'RESEARCHER' | 'FAMILY_MEMBER' | 'MEDICAL_VERIFIER';
+export type UserRole = 'ADMIN' | 'DONOR' | 'RESEARCHER' | 'FAMILY_MEMBER' | 'MEDICAL_VERIFIER' | 'BANK';
 
 export interface AuthUser {
   id: string;
@@ -97,6 +97,10 @@ export async function register(
 
   sessionStorage.setItem(TOKEN_KEY, result.token);
   return result;
+}
+
+export async function submitBankApplication(input: { email: string; password: string; institutionName: string; registrationNumber: string; address: string; contactName: string; contactPhone: string }): Promise<{ message: string; application: { id: string; status: string } }> {
+  return apiPublicPost('/banks/applications', input);
 }
 
 export async function getMe(): Promise<AuthUser> {
