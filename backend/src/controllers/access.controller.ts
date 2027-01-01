@@ -283,6 +283,10 @@ const reviewRequest = async (
       if (!bank || bank.verificationStatus !== 'VERIFIED' || sample?.bankId !== bank.id) return res.status(403).json({ error: 'This request is not assigned to your bank' });
     }
 
+    if (req.user?.role !== 'ADMIN' && req.user?.role !== 'BANK') {
+      return res.status(403).json({ error: 'Only an administrator or the assigned bank can review this request' });
+    }
+
     if (request.status !== 'PENDING') {
       return res.status(409).json({
         error: 'Only pending requests can be reviewed',
