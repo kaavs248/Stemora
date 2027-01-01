@@ -31,6 +31,7 @@ export const listBankApplications = async (_req: AuthRequest, res: Response) => 
 export const reviewBankApplication = async (req: AuthRequest, res: Response) => {
   try {
     const { id } = req.params; const { decision, note } = req.body ?? {};
+    if (typeof id !== 'string' || !id.trim()) return res.status(400).json({ error: 'A valid application ID is required' });
     if (!['APPROVED','REJECTED','NEEDS_INFORMATION'].includes(decision) || (note !== undefined && (typeof note !== 'string' || note.length > 1000))) return res.status(400).json({ error: 'Invalid review decision or note' });
     const application = await prisma.bankApplication.findUnique({ where: { id } });
     if (!application) return res.status(404).json({ error: 'Bank application not found' });
