@@ -133,7 +133,7 @@ export const getSampleDocuments = async (
           select: { accessRequest: { select: { purpose: true } } },
         });
         if (grant) {
-          const { evaluateAccessPolicy } = await import('../services/policy.service');
+          const { evaluateAccessPolicy } = await import('../services/policy.service.js');
           const policy = await evaluateAccessPolicy(sample.id, researcher.id, grant.accessRequest.purpose);
           allowed = policy.allowed;
         }
