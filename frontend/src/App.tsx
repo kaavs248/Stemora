@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import AuthScreen from './AuthScreen';
 import FamilyInvitationScreen from './FamilyInvitationScreen';
 import VerificationCenter from './VerificationCenter';
+import BankPreservationCenter from './BankPreservationCenter';
 import {
   apiGet,
   apiPatch,
@@ -645,11 +646,13 @@ function App() {
   const workspaceNavigation = user?.role === 'FAMILY_MEMBER'
     ? ['My Family Access']
     : user?.role === 'DONOR'
-      ? ['Overview', 'Sample Inventory', 'Consent Management', 'Lifecycle Tracking', 'Consent Timeline', 'Family Access Inbox', 'Applicant Verification']
+      ? ['Overview', 'Sample Inventory', 'Consent Management', 'Lifecycle Tracking', 'Consent Timeline', 'Family Access Inbox', 'Applicant Verification', 'Preservation Requests']
       : user?.role === 'RESEARCHER'
         ? ['Overview', 'Sample Inventory', 'Access Requests', 'Research Match Alerts', 'Applicant Verification']
-        : user?.role === 'ADMIN'
-          ? [...navigation, 'Applicant Verification']
+         : user?.role === 'BANK'
+          ? ['Overview', 'Preservation Requests', 'Access Requests', 'Sample Inventory']
+          : user?.role === 'ADMIN'
+          ? [...navigation, 'Applicant Verification', 'Bank Applications']
           : user?.role === 'MEDICAL_VERIFIER'
             ? ['Overview', 'Applicant Verification']
             : [...navigation, 'Applicant Verification'];
@@ -774,6 +777,8 @@ function App() {
 
             {activePage === 'Applicant Verification' ? (
               <VerificationCenter role={user?.role ?? ''} />
+            ) : activePage === 'Bank Applications' || activePage === 'Preservation Requests' ? (
+              <BankPreservationCenter role={user?.role ?? ''} />
             ) : activePage === 'Overview' ? (
               <>
                 <div className="workspace-metrics">
