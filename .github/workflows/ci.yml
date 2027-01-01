@@ -15,6 +15,9 @@ jobs:
   backend:
     name: Backend validation
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/stemora_ci
+      JWT_SECRET: ci-only-not-for-production
     defaults:
       run:
         working-directory: backend
@@ -33,15 +36,10 @@ jobs:
         run: npm run postinstall
       - name: Validate Prisma schema
         run: npx prisma validate
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/stemora_ci
       - name: TypeScript type check
         run: npm run typecheck
       - name: Run backend tests
         run: npm test
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/stemora_ci
-          JWT_SECRET: ci-only-not-for-production
 
   frontend:
     name: Frontend build
