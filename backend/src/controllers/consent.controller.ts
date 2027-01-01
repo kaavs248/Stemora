@@ -120,6 +120,23 @@ export const getSampleConsent = async (
       return res.status(400).json({ error: 'Sample ID is required' });
     }
 
+    // Donors may only inspect consent attached to samples they own.
+    if (isDonor(req)) {
+      const donor = await getDonorForRequest(req);
+      const ownedSample = donor
+        ? await prisma.sample.findFirst({
+            where: { id: sampleId, donorId: donor.id },
+            select: { id: true },
+          })
+        : null;
+
+      if (!ownedSample) {
+        return res.status(403).json({
+          error: 'You may only view consent for your own samples',
+        });
+      }
+    }
+
     const consent = await prisma.consent.findFirst({
       where: { sampleId, status: 'ACTIVE' },
       orderBy: { version: 'desc' },
