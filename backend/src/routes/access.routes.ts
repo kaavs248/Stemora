@@ -15,8 +15,8 @@ router.post('/', authenticateToken, requireRole(['RESEARCHER']), createAccessReq
 router.get('/', authenticateToken, getAccessRequests);
 router.get('/:id', authenticateToken, getAccessRequestById);
 
-router.patch('/:id/approve', authenticateToken, requireRole(['ADMIN']), approveAccessRequest);
-router.patch('/:id/reject', authenticateToken, requireRole(['ADMIN']), rejectAccessRequest);
+router.patch('/:id/approve', authenticateToken, requireRole(['ADMIN','BANK']), approveAccessRequest);
+router.patch('/:id/reject', authenticateToken, requireRole(['ADMIN','BANK']), rejectAccessRequest);
 router.patch('/:id/revoke', authenticateToken, requireRole(['ADMIN']), revokeAccessRequest);
 
 export default router;
