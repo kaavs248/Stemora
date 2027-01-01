@@ -69,6 +69,8 @@ jobs:
         run: npm ci
       - name: Build frontend
         run: npm run build
+      - name: Lint frontend source
+        run: npm run lint
 
   blockchain-contracts:
     name: Solidity contract compilation
