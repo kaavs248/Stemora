@@ -103,7 +103,7 @@ export default function AuthScreen({
                 id="auth-role"
                 value={role}
                 onChange={(event) =>
-                  setRole(event.target.value as 'DONOR' | 'RESEARCHER')
+                  setRole(event.target.value as 'DONOR' | 'RESEARCHER' | 'BANK')
                 }
               >
                 <option value="DONOR">Donor</option>
