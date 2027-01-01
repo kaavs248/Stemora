@@ -219,6 +219,8 @@ model Sample {
   accessRequests  AccessRequest[]
   preservationRequests PreservationRequest[]
   documents       Document[]
+
+  @@index([bankId])
 }
 
 model PreservationRequest {
