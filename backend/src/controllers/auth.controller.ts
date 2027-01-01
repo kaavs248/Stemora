@@ -20,7 +20,11 @@ const isValidEmail = (value: unknown): value is string =>
 const generateToken = (id: string, role: string) => {
   return jwt.sign(
     { id, role },
-    process.env.JWT_SECRET || 'development-secret-key',
+    (() => {
+      const secret = process.env.JWT_SECRET?.trim();
+      if (!secret) throw new Error('JWT_SECRET must be configured before issuing tokens');
+      return secret;
+    })(),
     { expiresIn: '1d' }
   );
 };
