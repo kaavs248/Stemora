@@ -1,0 +1,21 @@
+name: Actions runner diagnostic
+
+"on":
+  push:
+    branches:
+      - feature/role-based-platform
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostic:
+    name: Verify GitHub Actions runner
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm runner execution
+        run: |
+          echo "GitHub Actions runner started successfully."
+          node --version
+          npm --version
