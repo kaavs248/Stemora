@@ -9,6 +9,12 @@ export interface AuthRequest extends Request<ParamsFlatDictionary> {
   };
 }
 
+const getJwtSecret = (): string => {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (!secret) throw new Error('JWT_SECRET must be configured before authentication is used');
+  return secret;
+};
+
 export const authenticateToken = (
   req: AuthRequest,
   res: Response,
@@ -24,7 +30,7 @@ export const authenticateToken = (
   try {
     const decoded = jwt.verify(
       token,
-      process.env.JWT_SECRET || 'development-secret-key'
+      getJwtSecret()
     ) as { id: string; role: string };
 
     req.user = {
