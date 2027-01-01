@@ -56,8 +56,6 @@ const navigation = [
   'Audit Trail',
 ];
 
-const navIcons = ['◈', '▤', '♙', '◇', '⇄', '⌁', '◎'];
-
 interface FamilyGrant {
   id: string;
   permissions: string[];
@@ -702,7 +700,7 @@ function App() {
 
           <div className="sidebar-label">WORKSPACE</div>
 
-          {workspaceNavigation.map((item, index) => (
+          {workspaceNavigation.map((item) => (
             <button
               key={item}
               type="button"
