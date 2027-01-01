@@ -217,6 +217,54 @@ export const getSampleLifecycleHistory = async (req: AuthRequest, res: Response)
       return res.status(400).json({ error: 'A valid sample ID is required' });
     }
 
+    const sample = await prisma.sample.findUnique({
+      where: { id: sampleId },
+      select: { id: true, bankId: true, donor: { select: { userId: true } } },
+    });
+    if (!sample) return res.status(404).json({ error: 'Sample not found' });
+
+    const userId = req.user?.id;
+    const role = req.user?.role;
+    if (!userId || !role) return res.status(401).json({ error: 'Authentication required' });
+
+    let allowed = role === 'ADMIN' || (role === 'DONOR' && sample.donor.userId === userId);
+
+    if (role === 'BANK') {
+      const bank = await prisma.bank.findUnique({
+        where: { userId },
+        select: { id: true, verificationStatus: true },
+      });
+      allowed = !!bank && bank.verificationStatus === 'VERIFIED' && sample.bankId === bank.id;
+    }
+
+    if (role === 'RESEARCHER') {
+      const researcher = await prisma.researcher.findUnique({
+        where: { userId },
+        select: { id: true },
+      });
+      if (researcher) {
+        const grant = await prisma.accessGrant.findFirst({
+          where: {
+            sampleId,
+            researcherId: researcher.id,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+            permissions: { has: 'READ_METADATA' },
+            accessRequest: { status: 'APPROVED' },
+          },
+          select: { accessRequest: { select: { purpose: true } } },
+        });
+        if (grant) {
+          const policy = await import('../services/policy.service').then(({ evaluateAccessPolicy }) =>
+            evaluateAccessPolicy(sampleId, researcher.id, grant.accessRequest.purpose)
+          );
+          allowed = policy.allowed;
+        }
+      }
+    }
+
+    if (!allowed) return res.status(403).json({ error: 'You are not authorized to view this sample lifecycle' });
+
     const events = await prisma.lifecycleEvent.findMany({
       where: { sampleId },
       orderBy: { timestamp: 'asc' },
