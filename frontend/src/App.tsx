@@ -562,7 +562,7 @@ function App() {
     request: AccessRequestRecord,
     decision: 'approve' | 'reject',
   ) => {
-    if (!request.id || user?.role !== 'ADMIN' || request.status !== 'PENDING') {
+    if (!request.id || !['ADMIN', 'BANK'].includes(user?.role ?? '') || request.status !== 'PENDING') {
       return;
     }
 
@@ -777,6 +777,8 @@ function App() {
 
             {activePage === 'Applicant Verification' ? (
               <VerificationCenter role={user?.role ?? ''} />
+            ) : activePage === 'Bank Applications' || activePage === 'Preservation Requests' ? (
+              <BankPreservationCenter role={user?.role ?? ''} />
             ) : activePage === 'Bank Applications' || activePage === 'Preservation Requests' ? (
               <BankPreservationCenter role={user?.role ?? ''} />
             ) : activePage === 'Overview' ? (
@@ -1133,7 +1135,7 @@ function App() {
                           <th>Purpose</th>
                           <th>Status</th>
                           <th>Decision details</th>
-                          {user?.role === 'ADMIN' && <th>Review</th>}
+                          {(user?.role === 'ADMIN' || user?.role === 'BANK') && <th>Review</th>}
                         </tr>
                       </thead>
                       <tbody>
