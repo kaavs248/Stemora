@@ -186,6 +186,17 @@ export const login = async (req: AuthRequest, res: Response) => {
       });
     }
 
+    // Bank applicants cannot enter the workspace before administrator approval.
+    if (user.role === Role.BANK) {
+      const approvedBank = await prisma.bank.findUnique({
+        where: { userId: user.id },
+        select: { verificationStatus: true },
+      });
+      if (!approvedBank || approvedBank.verificationStatus !== 'VERIFIED') {
+        return res.status(403).json({ error: 'Your bank application is awaiting administrator approval. Access is unavailable until it is approved.' });
+      }
+    }
+
     const token = generateToken(user.id, user.role);
 
     return res.json({
@@ -231,6 +242,8 @@ export const getMe = async (req: AuthRequest, res: Response) => {
             organization: true,
           },
         },
+        bank: { include: { organization: true } },
+        bankApplication: { select: { id: true, status: true, reviewedAt: true, reviewNote: true } },
       },
     });
 
