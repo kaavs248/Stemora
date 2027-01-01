@@ -13,6 +13,7 @@ enum Role {
   FAMILY_MEMBER
   LAB_TECHNICIAN
   MEDICAL_VERIFIER
+  BANK
 }
 
 enum VerificationStatus {
@@ -113,6 +114,8 @@ model User {
   donor        Donor?
   researcher   Researcher?
   familyMember FamilyMember?
+  bank         Bank?
+  bankApplication BankApplication?
   verifications ApplicantVerification[]
 
   familyAccessGrantsIssued FamilyAccessGrant[] @relation("FamilyAccessGrantIssuer")
@@ -128,6 +131,7 @@ model Donor {
   updatedAt DateTime @updatedAt
 
   samples       Sample[]
+  preservationRequests PreservationRequest[]
   consents      Consent[]
   familyMembers FamilyMember[]
 }
@@ -140,6 +144,7 @@ model Organization {
   createdAt          DateTime           @default(now())
 
   researchers Researcher[]
+  banks       Bank[]
 }
 
 model Researcher {
@@ -157,6 +162,44 @@ model Researcher {
   matchAlerts    ResearchMatchAlert[]
 }
 
+model Bank {
+  id                 String             @id @default(uuid())
+  userId             String             @unique
+  user               User               @relation(fields: [userId], references: [id])
+  organizationId     String
+  organization       Organization       @relation(fields: [organizationId], references: [id])
+  bankCode           String             @unique
+  verificationStatus VerificationStatus @default(PENDING)
+  approvedAt         DateTime?
+  approvedBy         String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  samples             Sample[]
+  preservationRequests PreservationRequest[]
+
+  @@index([verificationStatus])
+}
+
+model BankApplication {
+  id                 String             @id @default(uuid())
+  userId             String             @unique
+  user               User               @relation(fields: [userId], references: [id])
+  institutionName    String
+  registrationNumber String
+  address            String
+  contactName        String
+  contactPhone       String
+  status             ApplicantVerificationStatus @default(SUBMITTED)
+  reviewedAt         DateTime?
+  reviewedBy         String?
+  reviewNote         String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([status, createdAt])
+}
+
 model Sample {
   id              String       @id @default(uuid())
   sampleCode      String       @unique
@@ -166,13 +209,37 @@ model Sample {
   currentStatus   SampleStatus @default(COLLECTED)
   collectionDate  DateTime     @default(now())
   storageLocation String
+  bankId          String?
+  bank            Bank?        @relation(fields: [bankId], references: [id])
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
 
   lifecycleEvents LifecycleEvent[]
   consents        Consent[]
   accessRequests  AccessRequest[]
+  preservationRequests PreservationRequest[]
   documents       Document[]
+}
+
+model PreservationRequest {
+  id             String        @id @default(uuid())
+  donorId        String
+  donor          Donor         @relation(fields: [donorId], references: [id])
+  bankId         String
+  bank           Bank          @relation(fields: [bankId], references: [id])
+  sampleType     SampleType
+  notes          String?
+  status         RequestStatus @default(PENDING)
+  requestedAt    DateTime      @default(now())
+  reviewedAt     DateTime?
+  reviewedBy     String?
+  decisionReason String?
+  appointmentAt  DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([donorId, status])
+  @@index([bankId, status])
 }
 
 model LifecycleEvent {
